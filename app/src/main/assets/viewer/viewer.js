@@ -112,6 +112,21 @@
   const PASSED_MS = 3000;
   const isPassed = (id) => Date.now() - (passed.get(id) || 0) < PASSED_MS;
 
+  // 처음 받은 질문을 다 그렸다고 앱에 알린다 (한 번만). 앱은 이 화면을 새로 만들 때 본문 자리를 스켈레톤으로 덮어 두고, 이 알림에 걷어 낸다.
+  // 글꼴(Pretendard)을 다 받기 전에는 글자가 숨고 코드만 보이므로, 글꼴을 다 받고 그 화면이 그려진 뒤에 알린다.
+  // 학습 기록(setStudy)도 render 바로 뒤에 오므로 그사이에 함께 그려진다
+  let readyTold = false;
+  function tellReady() {
+    if (readyTold) return;
+    readyTold = true;
+    void document.body.offsetHeight; // 새 글을 지금 배치해, 그 글에 쓰는 글꼴을 받기 시작하게 한다 (fonts.ready가 그 글꼴까지 기다린다)
+    const fonts = document.fonts ? document.fonts.ready : Promise.resolve();
+    fonts.catch(() => {}).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      performance.mark('ready'); // 질문을 열고 다 보이기까지 걸린 시간을 잴 때 쓴다 (WebView 디버깅에서 performance.getEntriesByName('ready'))
+      tell('ready');
+    })));
+  }
+
   // payload: { id, meta, title, markdown, dark, iconScale }. 학습 기록은 setStudy로, 이전·다음 질문은 setNeighbors로 따로 온다
   window.render = function (payload) {
     document.documentElement.dataset.theme = payload.dark ? 'dark' : 'light';
@@ -121,6 +136,7 @@
     if (id !== question.id && isPassed(id)) return;
     if (id === question.id) passed.clear(); // 앱이 따라잡았다
     showQuestion(payload);
+    tellReady();
   };
 
   // ---------- 좌우로 밀어 옆 질문으로 넘기기 (Gmail처럼) ----------

@@ -1,6 +1,9 @@
 package com.maeilmail.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,6 +91,10 @@ fun QuestionScreen(
         loaded = id to (question?.let { Library.content(it) } ?: "")
     }
 
+    // 본문 화면(WebView)이 답변을 다 그렸는지 (글꼴까지). 그 전에는 본문 자리를 스켈레톤으로 덮어, 구분선·코드·글자가 따로따로 나타나는 것을 가린다.
+    // 본문 화면을 새로 만들 때만 덮는다: 옆 질문으로 넘기거나 다른 질문을 열 때는 이미 그려 둔 화면에 바로 그린다
+    var docReady by remember { mutableStateOf(false) }
+
     val index = order.indexOf(id)
 
     // 좌우로 밀면 함께 보일 앞뒤 두 질문씩의 본문 (질문 ID → 본문). 보던 질문이나 순서가 바뀌면 다시 읽는다.
@@ -150,6 +157,9 @@ fun QuestionScreen(
         ) {
             val shown = loaded
             val shownQuestion = shown?.let { state.catalog.question(it.first) }
+            val showsDoc = question != null && shown != null && shownQuestion != null && shown.second.isNotEmpty()
+            // 본문 화면이 사라지면(받아 둔 답변이 없는 질문 등) 다음에 새로 만들 때 다시 덮는다
+            LaunchedEffect(showsDoc) { if (!showsDoc) docReady = false }
             when {
                 question == null -> Missing("이 질문을 찾지 못했어요", "목차에서 빠졌을 수 있어요.")
                 shown == null || shownQuestion == null -> Unit
@@ -167,6 +177,7 @@ fun QuestionScreen(
                     study = if (records.signedIn) studyOf(records, shownQuestion.id) else null,
                     bottomInset = if (memoOpen) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                     controller = viewer,
+                    onReady = { docReady = true },
                     onRequest = { name, payload, reply ->
                         val memoId = payload.optString("id")
                         // 저장 결과와 함께 넘기는 이 질문의 최신 기록 (본문 스크립트가 setStudy를 기다리지 않고 바로 그린다)
@@ -250,6 +261,15 @@ fun QuestionScreen(
                         }
                     },
                 )
+            }
+            // 답변을 읽는 동안과 본문 화면이 다 그릴 때까지 덮어 두고, 다 그리면 걷어 낸다.
+            // (바깥 Column의 AnimatedVisibility가 잡히지 않게 이름을 다 적는다)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = question != null && (shown == null || (showsDoc && !docReady)),
+                enter = EnterTransition.None,
+                exit = fadeOut(tween(150)),
+            ) {
+                DocSkeleton(meta = question?.let(::metaOf).orEmpty(), modifier = Modifier.fillMaxSize())
             }
         }
     }

@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -31,6 +32,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.maeilmail.app.account.Records
 import com.maeilmail.app.data.Question
 import com.maeilmail.app.ui.theme.AppTheme
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /** 본문 끝 학습 기록 칸(이해도 · 내 메모)에 넘길 이 질문의 기록 */
@@ -109,13 +111,18 @@ fun MarkdownView(
     /** 본문이 화면 아래 끝(손잡이 뒤)까지 닿을 때, 본문의 끝을 그만큼 더 띄운다 */
     bottomInset: Dp = 0.dp,
     controller: ViewerController = remember { ViewerController() },
+    /** 처음 받은 질문을 글꼴까지 다 그려 화면에 보였을 때 한 번 부른다 (그 전에는 덮어 둔다). 알림이 오지 않아도 잠시 뒤에는 부른다 */
+    onReady: () -> Unit = {},
     onRequest: (name: String, payload: JSONObject, reply: (JSONObject) -> Unit) -> Unit = { _, _, _ -> },
 ) {
     val context = LocalContext.current
     val colors = AppTheme.colors
     val fontScale = LocalDensity.current.fontScale
     var pageReady by remember { mutableStateOf(false) }
+    // 본문 스크립트가 다 그렸다고 알렸는지 (ready)
+    var drawn by remember { mutableStateOf(false) }
     val currentOnRequest by rememberUpdatedState(onRequest)
+    val currentOnReady by rememberUpdatedState(onReady)
 
     val webView = remember {
         WebView(context).apply {
@@ -133,8 +140,12 @@ fun MarkdownView(
                 Bridge(
                     context,
                     onRequest = { name, id, payload ->
-                        currentOnRequest(name, payload) { result ->
-                            if (id != 0) view.evaluateJavascript("__reply($id, $result)", null)
+                        if (name == "ready") {
+                            drawn = true
+                        } else {
+                            currentOnRequest(name, payload) { result ->
+                                if (id != 0) view.evaluateJavascript("__reply($id, $result)", null)
+                            }
                         }
                     },
                 ),
@@ -161,6 +172,14 @@ fun MarkdownView(
             // 테마는 처음 그리기 전에 붙도록 주소로 넘긴다 (viewer.html 머리의 스크립트가 읽는다).
             // render()만 기다리면 다크에서도 로딩이 끝날 때까지 라이트 색으로 그려져, 질문을 열 때 하얗게 반짝인다
             loadUrl("file:///android_asset/viewer/viewer.html?theme=${if (colors.isDark) "dark" else "light"}")
+        }
+    }
+
+    // 다 그렸다는 알림이 오지 않아도(스크립트 오류 등) 덮개가 남지 않게, 잠시 뒤에는 다 그린 것으로 친다
+    LaunchedEffect(drawn) {
+        if (drawn) currentOnReady() else {
+            delay(READY_TIMEOUT_MS)
+            drawn = true
         }
     }
 
@@ -217,8 +236,13 @@ fun MarkdownView(
         webView.evaluateJavascript("setTheme(${colors.isDark})", null)
     }
 
-    AndroidView(factory = { webView }, modifier = modifier)
+    // 자기 자리 밖에는 그리지 못하게 자른다. WebView는 첫 화면이 준비되기 전에 바탕색을 그릴 수 있는 곳 전체에 칠해,
+    // 자르지 않으면 질문을 여는 동안 위 막대까지 바탕색으로 덮인다
+    AndroidView(factory = { webView }, modifier = modifier.clipToBounds())
 }
+
+/** 본문 화면을 만든 뒤 다 그렸다는 알림을 이만큼 기다린다 (보통 0.5초, 앱을 켜고 처음 열 때는 1~1.5초 걸린다) */
+private const val READY_TIMEOUT_MS = 3_000L
 
 
 /** 본문 스크립트가 부르는 앱 기능. 스크립트는 WebView의 별도 스레드에서 부르므로 화면 스레드로 넘긴다 */

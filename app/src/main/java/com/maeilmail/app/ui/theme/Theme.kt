@@ -51,6 +51,8 @@ data class AppColors(
     val star: Color,
     val danger: Color,
     val dangerLight: Color,
+    val skeletonBase: Color,
+    val skeletonHighlight: Color,
     val isDark: Boolean,
 )
 
@@ -73,6 +75,8 @@ private val Light = AppColors(
     star = Color(0xFFD99400),
     danger = Color(0xFFC62828),
     dangerLight = Color(0xFFFBE9E9),
+    skeletonBase = Color(0xFFECEEF1),
+    skeletonHighlight = Color(0xFFDDE1E5),
     isDark = false,
 )
 
@@ -95,6 +99,8 @@ private val Dark = AppColors(
     star = Color(0xFFFCC419),
     danger = Color(0xFFF87171),
     dangerLight = Color(0x1FF87171), // rgba(248, 113, 113, 0.12)
+    skeletonBase = Color(0xFF232326),
+    skeletonHighlight = Color(0xFF2E2E32),
     isDark = true,
 )
 
