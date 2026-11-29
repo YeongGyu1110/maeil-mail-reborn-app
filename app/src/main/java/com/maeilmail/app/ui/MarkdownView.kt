@@ -158,7 +158,9 @@ fun MarkdownView(
                     return true
                 }
             }
-            loadUrl("file:///android_asset/viewer/viewer.html")
+            // 테마는 처음 그리기 전에 붙도록 주소로 넘긴다 (viewer.html 머리의 스크립트가 읽는다).
+            // render()만 기다리면 다크에서도 로딩이 끝날 때까지 라이트 색으로 그려져, 질문을 열 때 하얗게 반짝인다
+            loadUrl("file:///android_asset/viewer/viewer.html?theme=${if (colors.isDark) "dark" else "light"}")
         }
     }
 
