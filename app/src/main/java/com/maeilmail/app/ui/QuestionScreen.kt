@@ -37,6 +37,7 @@ import com.maeilmail.app.data.Library
 import com.maeilmail.app.data.Question
 import com.maeilmail.app.ui.theme.AppTheme
 import com.maeilmail.app.ui.theme.TextStyles
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -91,9 +92,14 @@ fun QuestionScreen(
         loaded = id to (question?.let { Library.content(it) } ?: "")
     }
 
-    // 본문 화면(WebView)이 답변을 다 그렸는지 (글꼴까지). 그 전에는 본문 자리를 스켈레톤으로 덮어, 구분선·코드·글자가 따로따로 나타나는 것을 가린다.
-    // 본문 화면을 새로 만들 때만 덮는다: 옆 질문으로 넘기거나 다른 질문을 열 때는 이미 그려 둔 화면에 바로 그린다
+    // 본문 화면(WebView)이 이 화면에서 처음 받은 답변을 다 그렸는지 (글꼴까지). 그 전에는 본문 자리를 덮어, 구분선·코드·글자가 따로따로
+    // 나타나거나 앞 질문 화면의 그림이 비치는 것을 가린다. 옆 질문으로 넘길 때는 이미 그려 둔 화면에 바로 그리므로 덮지 않는다
     var docReady by remember { mutableStateOf(false) }
+    // 덮개로 스켈레톤을 보일지. 앱이 읽어 둔 본문 화면에 그리기만 하면 0.2초 안팎이라 바탕색으로만 덮는다 (스켈레톤이 번쩍이지 않게).
+    // 본문 화면을 아직 읽는 중이면(앱을 켜자마자 열 때, 메일 링크로 앱을 열 때) 1초쯤 걸리므로 처음부터 스켈레톤을 보이고,
+    // 바탕색으로 덮은 채 1초가 넘어도 스켈레톤으로 바꾼다
+    val viewerHost = LocalViewerHost.current
+    var skeleton by remember { mutableStateOf(viewerHost?.loaded != true) }
 
     val index = order.indexOf(id)
 
@@ -158,8 +164,15 @@ fun QuestionScreen(
             val shown = loaded
             val shownQuestion = shown?.let { state.catalog.question(it.first) }
             val showsDoc = question != null && shown != null && shownQuestion != null && shown.second.isNotEmpty()
-            // 본문 화면이 사라지면(받아 둔 답변이 없는 질문 등) 다음에 새로 만들 때 다시 덮는다
+            // 본문 화면이 사라지면(받아 둔 답변이 없는 질문 등) 다음에 다시 붙일 때 다시 덮는다
             LaunchedEffect(showsDoc) { if (!showsDoc) docReady = false }
+            val covered = question != null && (shown == null || (showsDoc && !docReady))
+            LaunchedEffect(covered) {
+                if (covered && !skeleton) {
+                    delay(SKELETON_AFTER_MS)
+                    skeleton = true
+                }
+            }
             when {
                 question == null -> Missing("이 질문을 찾지 못했어요", "목차에서 빠졌을 수 있어요.")
                 shown == null || shownQuestion == null -> Unit
@@ -265,10 +278,14 @@ fun QuestionScreen(
             // 답변을 읽는 동안과 본문 화면이 다 그릴 때까지 덮어 두고, 다 그리면 걷어 낸다.
             // (바깥 Column의 AnimatedVisibility가 잡히지 않게 이름을 다 적는다)
             androidx.compose.animation.AnimatedVisibility(
-                visible = question != null && (shown == null || (showsDoc && !docReady)),
+                visible = covered,
                 enter = EnterTransition.None,
                 exit = fadeOut(tween(150)),
             ) {
+                if (!skeleton) {
+                    Box(Modifier.fillMaxSize().background(colors.bgPaper))
+                    return@AnimatedVisibility
+                }
                 // 답변을 읽었으면 그 모양대로, 읽는 동안은 머리만 그린다
                 val item = records.item(id)
                 DocSkeleton(
@@ -319,6 +336,9 @@ private class ConfirmRequest(
     val danger: Boolean = true,
     val onResult: (String) -> Unit,
 )
+
+/** 바탕색으로 덮은 채 이만큼 지나도 본문을 다 그리지 못했으면 스켈레톤을 보인다 */
+private const val SKELETON_AFTER_MS = 1_000L
 
 /** 본문 학습 기록 칸에 넘길 이 질문의 기록 */
 private fun studyOf(records: Records.State, id: String) = StudyState(
