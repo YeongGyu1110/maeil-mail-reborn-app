@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,6 +73,10 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     // 질문 화면에서 돌아갈 때 마지막에 본 질문. 돌아간 목록이 그 질문이 보이게 옮긴다 (옆으로 넘기며 여러 질문을 봤을 때)
     var follow by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // 질문 화면이 빌려 쓰는 본문 화면(WebView). 처음 여는 질문 화면이 만들고, 앱 화면이 사라질 때까지 둔다
+    val viewerHost = remember { ViewerHost(context) }
+    DisposableEffect(viewerHost) { onDispose { viewerHost.destroy() } }
 
     fun openQuestion(id: String, ids: List<String>, from: String, back: Route = Route.Home) {
         order = ArrayList(ids)
@@ -141,63 +147,65 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
     // 이해도·별표를 저장하지 못했을 때 (설정에도 남아 있다)
     LaunchedEffect(records.error) { records.error?.let { snackbar.showSnackbar(it) } }
 
-    Box(Modifier.fillMaxSize().background(colors.bgCanvas)) {
-        AnimatedContent(
-            targetState = route,
-            transitionSpec = {
-                val forward = targetState > initialState
-                (slideInHorizontally(tween(200)) { w -> if (forward) w / 12 else -w / 16 } + fadeIn(tween(200)))
-                    .togetherWith(fadeOut(tween(100)))
-            },
-            label = "route",
-        ) { shown ->
-            when (shown) {
-                Route.Home -> HomeScreen(
-                    state = state,
-                    today = today,
-                    filter = filter,
-                    listState = listState,
-                    onOpen = { q, ids, from -> openQuestion(q.id, ids, from) },
-                    onSearch = {
-                        query = ""
-                        route = Route.Search
-                    },
-                    onSettings = { route = Route.Settings },
-                    follow = follow,
-                    onFollowed = { follow = null },
-                )
-                Route.Search -> SearchScreen(
-                    state = state,
-                    query = query,
-                    onQuery = ::setQuery,
-                    listState = resultState,
-                    onOpen = { q, ids, from -> openQuestion(q.id, ids, from, back = Route.Search) },
-                    onBack = { route = Route.Home },
-                    follow = follow,
-                    onFollowed = { follow = null },
-                )
-                Route.Question -> QuestionScreen(
-                    state = state,
-                    id = questionId,
-                    origin = origin,
-                    order = order,
-                    onNavigate = { questionId = it },
-                    onBack = {
-                        follow = questionId
-                        route = questionBack
-                    },
-                    interrupt = if (openRequest != null && state.loaded) ({ handle(openRequest) }) else null,
-                    onStay = onOpenHandled,
-                )
-                Route.Settings -> SettingsScreen(state, today, onBack = { route = Route.Home })
+    CompositionLocalProvider(LocalViewerHost provides viewerHost) {
+        Box(Modifier.fillMaxSize().background(colors.bgCanvas)) {
+            AnimatedContent(
+                targetState = route,
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    (slideInHorizontally(tween(200)) { w -> if (forward) w / 12 else -w / 16 } + fadeIn(tween(200)))
+                        .togetherWith(fadeOut(tween(100)))
+                },
+                label = "route",
+            ) { shown ->
+                when (shown) {
+                    Route.Home -> HomeScreen(
+                        state = state,
+                        today = today,
+                        filter = filter,
+                        listState = listState,
+                        onOpen = { q, ids, from -> openQuestion(q.id, ids, from) },
+                        onSearch = {
+                            query = ""
+                            route = Route.Search
+                        },
+                        onSettings = { route = Route.Settings },
+                        follow = follow,
+                        onFollowed = { follow = null },
+                    )
+                    Route.Search -> SearchScreen(
+                        state = state,
+                        query = query,
+                        onQuery = ::setQuery,
+                        listState = resultState,
+                        onOpen = { q, ids, from -> openQuestion(q.id, ids, from, back = Route.Search) },
+                        onBack = { route = Route.Home },
+                        follow = follow,
+                        onFollowed = { follow = null },
+                    )
+                    Route.Question -> QuestionScreen(
+                        state = state,
+                        id = questionId,
+                        origin = origin,
+                        order = order,
+                        onNavigate = { questionId = it },
+                        onBack = {
+                            follow = questionId
+                            route = questionBack
+                        },
+                        interrupt = if (openRequest != null && state.loaded) ({ handle(openRequest) }) else null,
+                        onStay = onOpenHandled,
+                    )
+                    Route.Settings -> SettingsScreen(state, today, onBack = { route = Route.Home })
+                }
             }
+            SnackbarHost(
+                snackbar,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) { Toast(it.visuals.message) }
         }
-        SnackbarHost(
-            snackbar,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .imePadding(),
-        ) { Toast(it.visuals.message) }
     }
 }
