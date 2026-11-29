@@ -53,6 +53,8 @@ data class AppColors(
     val dangerLight: Color,
     val skeletonBase: Color,
     val skeletonHighlight: Color,
+    /** 코드 블록의 면 (본문 viewer.css --code-block-bg) */
+    val codeBlockBg: Color,
     val isDark: Boolean,
 )
 
@@ -77,6 +79,7 @@ private val Light = AppColors(
     dangerLight = Color(0xFFFBE9E9),
     skeletonBase = Color(0xFFECEEF1),
     skeletonHighlight = Color(0xFFDDE1E5),
+    codeBlockBg = Color(0xFFF3F5F7),
     isDark = false,
 )
 
@@ -101,6 +104,7 @@ private val Dark = AppColors(
     dangerLight = Color(0x1FF87171), // rgba(248, 113, 113, 0.12)
     skeletonBase = Color(0xFF232326),
     skeletonHighlight = Color(0xFF2E2E32),
+    codeBlockBg = Color(0xFF141416),
     isDark = true,
 )
 

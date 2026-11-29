@@ -269,7 +269,20 @@ fun QuestionScreen(
                 enter = EnterTransition.None,
                 exit = fadeOut(tween(150)),
             ) {
-                DocSkeleton(meta = question?.let(::metaOf).orEmpty(), modifier = Modifier.fillMaxSize())
+                // 답변을 읽었으면 그 모양대로, 읽는 동안은 머리만 그린다
+                val item = records.item(id)
+                DocSkeleton(
+                    meta = question?.let(::metaOf).orEmpty(),
+                    title = question?.title.orEmpty(),
+                    markdown = shown?.takeIf { it.first == id }?.second,
+                    status = if (records.signedIn) {
+                        SkeletonStatus(
+                            level = item.level.takeIf { it != Records.Level.NEW }?.label,
+                            memo = !item.memo.isNullOrEmpty() || item.draft != null,
+                        )
+                    } else null,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
     }
