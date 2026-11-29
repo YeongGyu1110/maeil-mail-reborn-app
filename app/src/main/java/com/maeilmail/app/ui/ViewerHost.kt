@@ -28,7 +28,7 @@ import org.json.JSONObject
 /**
  * 본문 화면(WebView) 하나를 앱 화면(Activity)이 살아 있는 동안 두고, 질문 화면을 열 때마다 빌려 쓴다.
  * 질문을 열 때마다 WebView를 새로 만들면 viewer.html·스크립트·글꼴을 매번 다시 읽어, 앱을 켜 둔 채 열어도 0.5초,
- * 앱을 켜고 처음 열면 1초가 걸렸다. 이제 한 번 만들어 읽어 두고, 질문을 열면 새 질문만 그린다.
+ * 앱을 켜고 처음 열면 1초가 걸렸다. 이제 앱을 켤 때(시작 화면을 보이는 동안) 미리 만들어 읽어 두고, 질문을 열면 새 질문만 그린다.
  *
  * 질문 화면을 닫으면 본문 스크립트가 앞 질문의 것(본문, 읽던 자리, 메모 창, 옆 질문, 학습 기록)을 모두 비운다 (resetDoc).
  * 앞 화면이 기다리던 답(메모 저장 등)은 새 화면에 넘기지 않는다: 빌린 번호가 바뀌면 버린다.
@@ -104,6 +104,8 @@ class ViewerHost(private val context: Context) {
                 override fun onPageFinished(view: WebView, url: String) {
                     if (view !== this@ViewerHost.view) return
                     loaded = true
+                    // 미리 만들어 둔 것이면 글꼴과 마크다운·코드 색칠을 미리 한 번 돌려 둔다 (질문을 열고 있으면 그 질문을 먼저 그린다)
+                    if (owner == 0) view.evaluateJavascript("warmUp()", null)
                     if (BuildConfig.DEBUG) Log.d(TAG, "page loaded ${SystemClock.uptimeMillis() - started}ms after create")
                 }
 

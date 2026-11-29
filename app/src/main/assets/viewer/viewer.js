@@ -1322,4 +1322,26 @@
   }
 
   window.resetDoc = resetDoc;
+
+  // 앱이 이 문서를 미리 만들어 두면(앱을 켤 때) 부른다: 글꼴 네 굵기를 읽고, 마크다운과 코드 색칠을 한 번 돌려 둔다.
+  // 처음 그릴 때만 느린 것(글꼴 읽기, 스크립트 컴파일)을 질문을 열기 전에 치른다. 문서에 붙이지 않은 곳에 그리므로 보이지 않는다
+  window.warmUp = function () {
+    if (document.fonts) {
+      for (const weight of [400, 500, 600, 700]) document.fonts.load(`${weight} 16px Pretendard`, '가A').catch(() => {});
+    }
+    drawMarkdown(document.createElement('div'), WARM_SAMPLE);
+  };
+
+  const WARM_SAMPLE = [
+    '## 소제목', '', '**굵게**, *기울여*, `글 속 코드`, [링크](https://example.com)', '',
+    '- 목록', '  - 안쪽 목록', '1. 번호 목록', '', '> 인용', '', '| 칸 | 칸 |', '| --- | --- |', '| 1 | 2 |', '',
+    '```javascript', 'const add = (a, b) => a + b; // 주석', '```',
+    '```typescript', 'interface A { id: number }', '```',
+    '```tsx', 'const App = () => <div className="a">{1}</div>;', '```',
+    '```java', 'public class A { void run() {} }', '```',
+    '```sql', 'SELECT id FROM users WHERE id = 1;', '```',
+    '```bash', 'echo "hi" | grep h', '```',
+    '```json', '{ "a": [1, true, null] }', '```',
+    '```yaml', 'a: 1', '```',
+  ].join('\n');
 })();

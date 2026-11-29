@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.maeilmail.app.OpenRequest
 import com.maeilmail.app.account.Records
@@ -74,9 +75,11 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
     // 질문 화면에서 돌아갈 때 마지막에 본 질문. 돌아간 목록이 그 질문이 보이게 옮긴다 (옆으로 넘기며 여러 질문을 봤을 때)
     var follow by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // 질문 화면이 빌려 쓰는 본문 화면(WebView). 처음 여는 질문 화면이 만들고, 앱 화면이 사라질 때까지 둔다
+    // 질문 화면이 빌려 쓰는 본문 화면(WebView). 앱을 켜면 곧바로(시작 화면을 보이는 동안) 만들어 viewer.html·스크립트·글꼴을 읽어 둔다.
+    // 만드는 데 화면 스레드를 0.1~0.3초 쓰지만, 시작 화면은 어차피 0.65초 동안 붙잡아 두므로 첫 화면이 늦게 뜨지 않는다
     val viewerHost = remember { ViewerHost(context) }
     DisposableEffect(viewerHost) { onDispose { viewerHost.destroy() } }
+    LaunchedEffect(viewerHost) { viewerHost.prepare(colors.isDark, colors.bgPaper.toArgb()) }
 
     fun openQuestion(id: String, ids: List<String>, from: String, back: Route = Route.Home) {
         order = ArrayList(ids)
