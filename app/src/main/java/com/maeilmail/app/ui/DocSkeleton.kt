@@ -7,6 +7,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,7 +32,8 @@ import com.maeilmail.app.ui.theme.TextStyles
 
 /**
  * 답변을 그리는 동안 본문 자리에 덮는 스켈레톤. 웹 질문 화면(questions/index.html)이 답변을 불러오는 동안 보이는 것과 같다:
- * 분류는 글자로, 제목은 막대 하나로, 본문은 막대 여섯 줄로 보이고, 막대 위로 빛이 지나간다 (base.css .skeleton).
+ * 분류는 글자로, 제목은 막대 하나로, 본문은 막대 줄로 보이고, 막대 위로 빛이 지나간다 (base.css .skeleton).
+ * 웹은 본문을 여섯 줄만 보이지만, 앱은 첫 화면이 다 차도록 이어 그린다. 답변이 보이면 늘 화면이 글로 가득하므로, 반쯤 빈 화면에서 바뀌지 않게 한다.
  * 자리는 본문 페이지(viewer.css)에 맞췄다. 여백은 그대로(dp), 글자에서 나온 높이는 휴대폰 글자 크기를 따른다(sp, 본문의 textZoom과 같다).
  */
 @Composable
@@ -61,15 +63,49 @@ fun DocSkeleton(meta: String, modifier: Modifier = Modifier) {
         Spacer(Modifier.height(26.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.ruleStrong))
         Spacer(Modifier.height(36.dp))
-        // 웹 .skeleton-line: 높이 15px, 아래 14px. 넷째 줄만 위를 28px 띄워 문단이 바뀐 것처럼 보인다
-        LINES.forEachIndexed { i, width ->
-            Bar(width = width, height = text(15f), shine)
-            Spacer(Modifier.height(text(if (i == 2) 28f else 14f)))
+        // 본문 줄은 화면 아래 끝까지 채운다 (답변은 가장 짧은 것도 한 화면보다 길다). 그 아래는 볼 수 없으니 그리지 않는다
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val height = if (constraints.hasBoundedHeight) maxHeight else 600.dp
+            Column {
+                for ((width, after) in linesThatFit(height, line = text(15f), gap = text(14f), paragraphGap = text(28f))) {
+                    Bar(width = width, height = text(15f), shine)
+                    Spacer(Modifier.height(after))
+                }
+            }
         }
     }
 }
 
-private val LINES = listOf(0.85f, 1f, 0.72f, 0.4f, 0.9f, 0.8f)
+/**
+ * 본문 줄의 폭을 문단마다 묶었다. 웹 .skeleton-line의 여섯 줄(높이 15px, 아래 14px, 넷째 줄 위 28px = 세 줄씩 두 문단)로 시작하고,
+ * 그 뒤로는 아래 문단들을 되풀이한다. 실제 글처럼 문단의 끝 줄만 짧다.
+ */
+private val WEB_PARAGRAPHS = listOf(listOf(0.85f, 1f, 0.72f), listOf(0.4f, 0.9f, 0.8f))
+private val MORE_PARAGRAPHS = listOf(
+    listOf(1f, 0.97f, 1f, 0.64f),
+    listOf(0.98f, 1f, 0.41f),
+    listOf(1f, 0.95f, 1f, 0.98f, 0.72f),
+    listOf(0.96f, 1f, 0.55f),
+)
+
+/** 높이 안에 다 들어가는 줄들: (폭, 그 아래 간격). 줄 사이는 gap, 문단 사이는 paragraphGap */
+private fun linesThatFit(height: Dp, line: Dp, gap: Dp, paragraphGap: Dp): List<Pair<Float, Dp>> {
+    val lines = ArrayList<Pair<Float, Dp>>()
+    var used = 0.dp
+    val paragraphs = sequence {
+        yieldAll(WEB_PARAGRAPHS)
+        while (true) yieldAll(MORE_PARAGRAPHS)
+    }
+    for (paragraph in paragraphs) {
+        for ((i, width) in paragraph.withIndex()) {
+            if (used + line > height) return lines
+            val after = if (i == paragraph.lastIndex) paragraphGap else gap
+            lines += width to after
+            used += line + after
+        }
+    }
+    return lines
+}
 
 @Composable
 private fun Bar(width: Float, height: Dp, shine: State<Float>) {
