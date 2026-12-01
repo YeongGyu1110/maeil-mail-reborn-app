@@ -101,7 +101,7 @@ fun MarkdownView(
     /** 본문이 화면 아래 끝(손잡이 뒤)까지 닿을 때, 본문의 끝을 그만큼 더 띄운다 */
     bottomInset: Dp = 0.dp,
     controller: ViewerController = remember { ViewerController() },
-    /** 이 화면에서 처음 받은 질문을 글꼴까지 다 그려 화면에 보였을 때 한 번 부른다 (그 전에는 덮어 둔다). 알림이 오지 않아도 잠시 뒤에는 부른다 */
+    /** 이 화면에서 처음 받은 질문을 글꼴까지 다 그려 화면에 보였을 때 한 번 부른다 (그 전에는 덮어 둔다). 본문 화면을 다 읽은 뒤 알림이 오지 않아도 잠시 뒤에는 부른다 */
     onReady: () -> Unit = {},
     onRequest: (name: String, payload: JSONObject, reply: (JSONObject) -> Unit) -> Unit = { _, _, _ -> },
 ) {
@@ -141,12 +141,14 @@ fun MarkdownView(
         mine
     }
 
-    // 다 그렸다는 알림이 오지 않아도(스크립트 오류 등) 덮개가 남지 않게, 잠시 뒤에는 다 그린 것으로 친다
-    LaunchedEffect(drawn) {
-        if (drawn) currentOnReady() else {
-            delay(READY_TIMEOUT_MS)
-            drawn = true
-        }
+    LaunchedEffect(drawn) { if (drawn) currentOnReady() }
+    // 다 그렸다는 알림이 오지 않아도(스크립트 오류 등) 덮개가 남지 않게, 잠시 뒤에는 다 그린 것으로 친다.
+    // 본문 화면이 viewer.html을 다 읽은 뒤부터 센다. 읽는 동안에는 그리라고 넘기지도 못했으니, 그때부터 세면 휴대폰이 느릴 때
+    // 다 그리기 전에 덮개가 걷힌다
+    LaunchedEffect(drawn, pageReady) {
+        if (drawn || !pageReady) return@LaunchedEffect
+        delay(READY_TIMEOUT_MS)
+        drawn = true
     }
 
     DisposableEffect(webView, ticket) {
@@ -216,6 +218,6 @@ fun MarkdownView(
     }
 }
 
-/** 질문을 열고 다 그렸다는 알림을 이만큼 기다린다 (본문 화면을 읽어 두었으면 0.2초 안팎, 앱을 켜자마자 열면 1초쯤 걸린다) */
+/** 본문 화면이 viewer.html을 다 읽은 뒤, 다 그렸다는 알림을 이만큼 기다린다 (그리라고 넘긴 뒤 글꼴까지 0.2초 안팎이면 온다) */
 private const val READY_TIMEOUT_MS = 3_000L
 
