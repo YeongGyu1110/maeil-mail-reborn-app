@@ -92,14 +92,15 @@ fun QuestionScreen(
         loaded = id to (question?.let { Library.content(it) } ?: "")
     }
 
-    // 본문 화면(WebView)이 이 화면에서 처음 받은 답변을 다 그렸는지 (글꼴까지). 그 전에는 본문 자리를 덮어, 구분선·코드·글자가 따로따로
-    // 나타나거나 앞 질문 화면의 그림이 비치는 것을 가린다. 옆 질문으로 넘길 때는 이미 그려 둔 화면에 바로 그리므로 덮지 않는다
-    var docReady by remember { mutableStateOf(false) }
-    // 덮개로 스켈레톤을 보일지. 앱이 읽어 둔 본문 화면에 그리기만 하면 0.2초 안팎이라 바탕색으로만 덮는다 (스켈레톤이 번쩍이지 않게).
-    // 본문 화면을 아직 읽는 중이면(앱을 켜자마자 열 때, 메일 링크로 앱을 열 때) 1초쯤 걸리므로 처음부터 스켈레톤을 보이고,
-    // 바탕색으로 덮은 채 1초가 넘어도 스켈레톤으로 바꾼다
     val viewerHost = LocalViewerHost.current
-    var skeleton by remember { mutableStateOf(viewerHost?.loaded != true) }
+    // 본문 화면(WebView)이 이 화면에서 처음 받은 답변을 다 그렸는지 (글꼴까지). 그 전에는 본문 자리를 덮어, 구분선·코드·글자가 따로따로
+    // 나타나거나 앞 질문 화면의 그림이 비치는 것을 가린다. 옆 질문으로 넘길 때는 이미 그려 둔 화면에 바로 그리므로 덮지 않는다.
+    // 본문 화면을 새로 만들면(앱을 뒤에 둔 사이 렌더러가 끝남) 처음부터 다시 읽으므로 다시 덮는다
+    var docReady by remember(viewerHost?.version) { mutableStateOf(false) }
+    // 덮개로 스켈레톤을 보일지. 앱이 읽어 둔 본문 화면에 그리기만 하면 0.2초 안팎이라 바탕색으로만 덮는다 (스켈레톤이 번쩍이지 않게).
+    // 본문 화면을 아직 읽는 중이면(앱을 켜자마자 열 때, 메일 링크로 앱을 열 때, 본문 화면을 새로 만들었을 때) 1초쯤 걸리므로
+    // 처음부터 스켈레톤을 보이고, 바탕색으로 덮은 채 1초가 넘어도 스켈레톤으로 바꾼다
+    var skeleton by remember(viewerHost?.version) { mutableStateOf(viewerHost?.loaded != true) }
 
     val index = order.indexOf(id)
 
