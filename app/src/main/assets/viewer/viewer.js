@@ -112,8 +112,33 @@
   const PASSED_MS = 3000;
   const isPassed = (id) => Date.now() - (passed.get(id) || 0) < PASSED_MS;
 
-  // payload: { id, meta, title, markdown, dark, iconScale }. 학습 기록은 setStudy로, 이전·다음 질문은 setNeighbors로 따로 온다
+  // 앱은 이 문서 하나를 질문 화면마다 빌려 쓴다. open은 지금 빌린 질문 화면의 번호다 (닫으면 0)
+  let openTicket = 0;
+
+  // 질문 화면을 열고 처음 받은 질문을 다 그렸다고 앱에 알린다 (그 화면에서 한 번). 앱은 그동안 본문 자리를 덮어 두고, 이 알림에 걷어 낸다.
+  // 글꼴(Pretendard)을 다 받기 전에는 글자가 숨고 코드만 보이므로, 글꼴을 다 받고 그 화면이 그려진 뒤에 알린다.
+  // 학습 기록(setStudy)도 render 바로 뒤에 오므로 그사이에 함께 그려진다
+  let readyTold = false;
+  function tellReady() {
+    if (readyTold) return;
+    readyTold = true;
+    const open = openTicket;
+    void document.body.offsetHeight; // 새 글을 지금 배치해, 그 글에 쓰는 글꼴을 받기 시작하게 한다 (fonts.ready가 그 글꼴까지 기다린다)
+    const fonts = document.fonts ? document.fonts.ready : Promise.resolve();
+    fonts.catch(() => {}).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (open !== openTicket) return; // 그사이 질문 화면을 닫았다
+      performance.mark('ready'); // 질문을 열고 다 보이기까지 걸린 시간을 잴 때 쓴다 (WebView 디버깅에서 performance.getEntriesByName('ready'))
+      tell('ready', { open });
+    })));
+  }
+
+  // payload: { id, meta, title, markdown, dark, iconScale, open }. 학습 기록은 setStudy로, 이전·다음 질문은 setNeighbors로 따로 온다
   window.render = function (payload) {
+    // 새로 연 질문 화면이면 앞 화면의 것을 비우고 그린다 (닫을 때도 비우지만, 그 알림이 늦거나 빠져도 남지 않게)
+    if (payload.open && payload.open !== openTicket) {
+      resetDoc();
+      openTicket = payload.open;
+    }
     document.documentElement.dataset.theme = payload.dark ? 'dark' : 'light';
     // 글자 옆 아이콘은 휴대폰 글자 크기를 따라 바뀐다 (앱의 scaledIcon과 같은 비율)
     document.documentElement.style.setProperty('--icon-scale', String(payload.iconScale || 1));
@@ -121,6 +146,7 @@
     if (id !== question.id && isPassed(id)) return;
     if (id === question.id) passed.clear(); // 앱이 따라잡았다
     showQuestion(payload);
+    tellReady();
   };
 
   // ---------- 좌우로 밀어 옆 질문으로 넘기기 (Gmail처럼) ----------
@@ -252,15 +278,20 @@
     }
   }
 
+  // 질문 화면을 닫을 때마다 바뀐다 (닫기 전에 시작한 넘기기는 끝까지 가지 않는다)
+  let swipeEra = 0;
+
   // 지금 자리에서 x로 미끄러져 간 뒤 done을 부른다. 그 사이에 다시 닿으면 swipe.finish()로 바로 끝낸다
   function settle(x, side, done) {
     const animated = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const era = swipeEra;
     let finished = false;
     const finish = (e) => {
       // 문서 안 다른 것(이해도 칸 등)의 움직임이 끝난 것은 거른다
       if (finished || (e?.type === 'transitionend' && e.target !== page)) return;
       finished = true;
       page.removeEventListener('transitionend', finish);
+      if (era !== swipeEra) return; // 넘어가는 동안 질문 화면을 닫았다 (resetDoc이 이미 제자리로 돌렸다)
       for (const el of [page, peeks.prev, peeks.next]) el.classList.remove('is-settling');
       swipe = { state: 'idle' };
       done();
@@ -1245,4 +1276,72 @@
   });
 
   memoEdit.addEventListener('click', openEditor);
+
+  // ---------- 질문 화면을 닫을 때 ----------
+  // 앱은 이 문서 하나를 두고 질문 화면을 열 때마다 빌려 쓴다 (예전에는 열 때마다 새로 만들었다).
+  // 닫으면 앞 질문의 것을 모두 비워 다음에 열 때 남지 않게 한다: 본문, 읽던 자리, 메모 창, 옆 질문의 그림과 넘기던 움직임,
+  // 학습 기록, 앱에 부탁하고 기다리던 답 (닫은 화면에 올 답은 앱도 보내지 않는다)
+  function resetDoc() {
+    openTicket = 0;
+    readyTold = false;
+    resetMemo();
+    draftSaving = null;
+    if (oldDrafts === 'moving') oldDrafts = 'unchecked'; // 기다리던 답이 오지 않으니 다음에 다시 한다
+    waiting.clear();
+    // 넘기기
+    endTracking();
+    swipeEra++;
+    swipe = { state: 'idle' };
+    clearTimeout(peekTimer);
+    for (const el of [page, peeks.prev, peeks.next]) el.classList.remove('is-settling');
+    place(0, null);
+    neighbors = { prev2: null, prev: null, next: null, next2: null };
+    for (const panel of [peeks.prev, peeks.next]) {
+      drawPeek(panel, null);
+      panel.sig = '';
+    }
+    positions.clear();
+    passed.clear();
+    pendingScroll = null;
+    // 문서
+    question = { id: '', title: '' };
+    shown = { meta: '', markdown: '' };
+    meta.textContent = '';
+    title.textContent = '';
+    content.replaceChildren();
+    // 학습 기록
+    study = null;
+    studySig = '';
+    studySection.hidden = true;
+    memoRepo.hidden = true;
+    renderStatus();
+    renderLevel();
+    getSelection()?.removeAllRanges();
+    document.activeElement?.blur?.();
+    window.scrollTo(0, 0);
+  }
+
+  window.resetDoc = resetDoc;
+
+  // 앱이 이 문서를 미리 만들어 두면(앱을 켤 때) 부른다: 글꼴 네 굵기를 읽고, 마크다운과 코드 색칠을 한 번 돌려 둔다.
+  // 처음 그릴 때만 느린 것(글꼴 읽기, 스크립트 컴파일)을 질문을 열기 전에 치른다. 문서에 붙이지 않은 곳에 그리므로 보이지 않는다
+  window.warmUp = function () {
+    if (document.fonts) {
+      for (const weight of [400, 500, 600, 700]) document.fonts.load(`${weight} 16px Pretendard`, '가A').catch(() => {});
+    }
+    drawMarkdown(document.createElement('div'), WARM_SAMPLE);
+  };
+
+  const WARM_SAMPLE = [
+    '## 소제목', '', '**굵게**, *기울여*, `글 속 코드`, [링크](https://example.com)', '',
+    '- 목록', '  - 안쪽 목록', '1. 번호 목록', '', '> 인용', '', '| 칸 | 칸 |', '| --- | --- |', '| 1 | 2 |', '',
+    '```javascript', 'const add = (a, b) => a + b; // 주석', '```',
+    '```typescript', 'interface A { id: number }', '```',
+    '```tsx', 'const App = () => <div className="a">{1}</div>;', '```',
+    '```java', 'public class A { void run() {} }', '```',
+    '```sql', 'SELECT id FROM users WHERE id = 1;', '```',
+    '```bash', 'echo "hi" | grep h', '```',
+    '```json', '{ "a": [1, true, null] }', '```',
+    '```yaml', 'a: 1', '```',
+  ].join('\n');
 })();
