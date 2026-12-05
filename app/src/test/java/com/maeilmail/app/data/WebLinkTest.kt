@@ -42,6 +42,28 @@ class WebLinkTest {
     }
 
     @Test
+    fun `본문 화면을 기준으로 풀린 상대 링크를 웹 질문 화면 기준으로 옮긴다`() {
+        // 추가 학습 자료의 [다른 질문](?q=fe-5)은 본문 화면 주소의 q만 바꾼 것으로 풀린다
+        assertEquals("/questions/", WebLink.webPath("/android_asset/viewer/viewer.html"))
+        assertEquals("/questions/", WebLink.webPath("/android_asset/viewer/"))
+        assertEquals("/questions/index.html", WebLink.webPath("/android_asset/viewer/index.html"))
+        // ../ 로 올라간 링크는 웹의 맨 앞을 기준으로 한다
+        assertEquals("/questions/", WebLink.webPath("/android_asset/questions/"))
+        assertEquals("/frontend/toc.md", WebLink.webPath("/android_asset/frontend/toc.md"))
+        // /로 시작하는 링크
+        assertEquals("/questions/", WebLink.webPath("/questions/"))
+        assertEquals("/", WebLink.webPath(null))
+    }
+
+    @Test
+    fun `옮긴 상대 링크에서 열 질문을 꺼낸다`() {
+        assertEquals("fe-5", WebLink.questionId(WebLink.HOST, WebLink.webPath("/android_asset/viewer/viewer.html"), "fe-5"))
+        assertEquals("be-12", WebLink.questionId(WebLink.HOST, WebLink.webPath("/android_asset/questions/"), "BE-12"))
+        // 질문 화면이 아닌 곳의 q는 질문이 아니다
+        assertNull(WebLink.questionId(WebLink.HOST, WebLink.webPath("/android_asset/index.html"), "fe-5"))
+    }
+
+    @Test
     fun `알 수 없는 값이면 열지 않는다`() {
         assertNull(WebLink.normalizeId(null))
         assertNull(WebLink.normalizeId(""))
