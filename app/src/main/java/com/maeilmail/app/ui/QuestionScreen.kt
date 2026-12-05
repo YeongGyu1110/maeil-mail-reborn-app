@@ -49,6 +49,7 @@ import org.json.JSONObject
  *
  * origin: 돌아갈 목록의 이름 (예: 질문 목록, 복습 필요)
  * order: 이전·다음으로 넘길 순서. 질문 목록에서 열었으면 그 목록에 보이던 순서다.
+ * onOpenLinked: 본문의 링크로 다른 질문을 열 때 (메모 창이 열려 있으면 메모 창이 먼저 묻는다).
  * interrupt: 앱 밖(알림, 위젯, 메일)에서 다른 화면을 열어 달라고 했을 때 할 일. 그대로 있기로 하면 onStay를 부른다.
  */
 @Composable
@@ -58,6 +59,7 @@ fun QuestionScreen(
     origin: String,
     order: List<String>,
     onNavigate: (id: String) -> Unit,
+    onOpenLinked: (id: String) -> Unit,
     onBack: () -> Unit,
     interrupt: (() -> Unit)? = null,
     onStay: () -> Unit = {},
@@ -206,6 +208,12 @@ fun QuestionScreen(
                             // 메모 창을 열면 기록을 새로 읽는다 (다른 기기에서 방금 저장한 초안이나 메모로 열도록). 바뀌면 setStudy로 간다
                             "refreshRecords" -> Records.refresh(force = true)
                             "navigate" -> memoId.takeIf { it in order }?.let { to -> leave { onNavigate(to) } }
+                            // 본문의 링크로 다른 질문을 연다 (추가 학습 자료의 다른 질문 등). 목차에 없는 질문이면 알리고 그대로 있는다
+                            "openQuestion" -> when {
+                                memoId == id -> Unit
+                                state.catalog.question(memoId) == null -> Records.notify("이 질문을 찾지 못했어요")
+                                else -> leave { onOpenLinked(memoId) }
+                            }
                             "pickRepo" -> pickingRepo = true
                             "confirm" -> {
                                 // 떠 있던 확인 창이 있으면(그사이 알림으로 다른 질문을 열려 할 때 등) '아니오'로 답하고 바꾼다.
