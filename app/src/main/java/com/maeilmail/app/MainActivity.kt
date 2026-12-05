@@ -2,6 +2,7 @@ package com.maeilmail.app
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -17,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.toArgb
 import com.maeilmail.app.account.Account
 import com.maeilmail.app.account.Records
 import com.maeilmail.app.data.Library
@@ -67,14 +69,18 @@ class MainActivity : ComponentActivity() {
                 Settings.Theme.LIGHT -> false
                 Settings.Theme.DARK -> true
             }
-            // 상태 표시줄·내비게이션 바 아이콘 색도 고른 테마를 따른다 (안드로이드 12 미만에서는 휴대폰 설정과 다를 수 있다)
-            LaunchedEffect(dark) {
-                enableEdgeToEdge(
-                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
-                    navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
-                )
-            }
             AppTheme(darkTheme = dark) {
+                // 테마를 바꿔도 화면을 다시 만들지 않으므로(AndroidManifest의 configChanges="uiMode") 처음에 리소스로 정해진 것도
+                // 고른 테마에 맞춘다: 상태 표시줄·내비게이션 바 아이콘 색, 창 배경(키보드가 오르내릴 때 가장자리에 잠깐 보인다).
+                // 안드로이드 12 미만에서는 고른 테마가 휴대폰 설정과 달라도 리소스가 휴대폰 설정을 따르므로 여기서 맞춰야 한다
+                val canvas = AppTheme.colors.bgCanvas
+                LaunchedEffect(dark) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                        navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    )
+                    window.setBackgroundDrawable(ColorDrawable(canvas.toArgb()))
+                }
                 App(openRequest = openRequest.value, onOpenHandled = { openRequest.value = null })
             }
         }
