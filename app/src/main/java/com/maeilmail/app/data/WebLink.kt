@@ -70,6 +70,32 @@ object WebLink {
             Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
         }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    /**
+     * 본문 안의 링크가 웹에서 가리키는 주소.
+     * 답변과 메모의 상대 링크(추가 학습 자료의 "?q=fe-5" 등)는 웹 질문 화면(questions/)을 기준으로 쓰였는데,
+     * 앱에서는 본문 화면(file:///android_asset/viewer/viewer.html)을 기준으로 풀려 갈 곳이 없다. 풀린 file 주소를 웹 주소로 옮긴다.
+     * 그 밖의 주소(http·https·mailto)는 그대로 둔다
+     */
+    fun webUrl(uri: Uri): Uri =
+        if (!uri.scheme.equals("file", ignoreCase = true)) uri
+        else uri.buildUpon().scheme("https").encodedAuthority(HOST).encodedPath(webPath(uri.encodedPath)).build()
+
+    /** 본문 화면을 기준으로 풀린 file 경로 → 웹 경로. 본문 화면의 폴더(viewer/)는 웹의 questions/ 자리다 */
+    internal fun webPath(filePath: String?): String {
+        val path = filePath.orEmpty()
+        return when {
+            path == VIEWER_DIR + VIEWER_PAGE -> QUESTIONS_PATH + "/"
+            path.startsWith(VIEWER_DIR) -> QUESTIONS_PATH + "/" + path.removePrefix(VIEWER_DIR)
+            path.startsWith(ASSET_ROOT) -> "/" + path.removePrefix(ASSET_ROOT)
+            else -> path.ifEmpty { "/" }
+        }
+    }
+
+    /** 본문 화면(ViewerHost가 읽는 viewer.html)이 있는 곳 */
+    private const val ASSET_ROOT = "/android_asset/"
+    private const val VIEWER_DIR = ASSET_ROOT + "viewer/"
+    private const val VIEWER_PAGE = "viewer.html"
+
     /** "FE-1", "fe-1", "1" → "fe-1". 알 수 없는 모양이면 null */
     internal fun normalizeId(raw: String?): String? {
         val q = raw?.trim()?.lowercase().orEmpty()

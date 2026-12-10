@@ -23,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,6 +76,10 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     // 질문 화면에서 돌아갈 때 마지막에 본 질문. 돌아간 목록이 그 질문이 보이게 옮긴다 (옆으로 넘기며 여러 질문을 봤을 때)
     var follow by rememberSaveable { mutableStateOf<String?>(null) }
+    // 본문의 링크로 다른 질문을 열기 전에 보던 질문들 (먼저 본 것부터). 뒤로 가면 하나씩 돌아온다
+    var linkBack by rememberSaveable(stateSaver = LinkBack.Saver) { mutableStateOf(emptyList<LinkBack>()) }
+    // 열어 둔 질문 화면에서 다른 질문으로 바꿀 때 새 문서가 들어오는 쪽 (링크로 열면 앞, 링크를 누른 질문으로 돌아오면 뒤)
+    var entry by remember { mutableStateOf(DocEntry.Forward) }
 
     // 질문 화면이 빌려 쓰는 본문 화면(WebView). 앱을 켜면 곧바로(시작 화면을 보이는 동안) 만들어 viewer.html·스크립트·글꼴을 읽어 둔다.
     // 만드는 데 화면 스레드를 0.1~0.3초 쓰지만, 시작 화면은 어차피 0.65초 동안 붙잡아 두므로 첫 화면이 늦게 뜨지 않는다
@@ -86,7 +92,37 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
         origin = from
         questionId = id
         questionBack = back
+        linkBack = emptyList()
+        entry = DocEntry.Forward
         route = Route.Question
+    }
+
+    /**
+     * 본문의 링크(추가 학습 자료의 다른 질문 등)로 그 질문을 연다. 웹에서 링크를 누르고 브라우저의 뒤로 가기를 누른 것처럼,
+     * 뒤로 가면 링크를 누른 질문의 읽던 자리로 돌아온다. 링크로 연 질문은 따로 들른 것이라 옆으로 넘기지 않고,
+     * 위 막대에는 돌아갈 질문(예: FE-102)을 보인다
+     */
+    fun openLinked(id: String) {
+        linkBack = linkBack + LinkBack(questionId, order, origin)
+        origin = state.catalog.question(questionId)?.label ?: questionId.uppercase()
+        order = arrayListOf(id)
+        entry = DocEntry.Forward
+        questionId = id
+    }
+
+    /** 질문 화면의 뒤로 가기: 링크로 들른 질문이면 링크를 누른 질문으로, 아니면 질문을 연 목록으로 돌아간다 */
+    fun backFromQuestion() {
+        val back = linkBack.lastOrNull()
+        if (back != null) {
+            linkBack = linkBack.dropLast(1)
+            order = ArrayList(back.order)
+            origin = back.origin
+            entry = DocEntry.Back
+            questionId = back.id
+            return
+        }
+        follow = questionId
+        route = questionBack
     }
 
     /** 검색어를 바꾸면 결과를 맨 위부터 보인다 */
@@ -192,10 +228,9 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
                         origin = origin,
                         order = order,
                         onNavigate = { questionId = it },
-                        onBack = {
-                            follow = questionId
-                            route = questionBack
-                        },
+                        onOpenLinked = ::openLinked,
+                        onBack = ::backFromQuestion,
+                        entry = entry,
                         interrupt = if (openRequest != null && state.loaded) ({ handle(openRequest) }) else null,
                         onStay = onOpenHandled,
                     )
@@ -210,5 +245,20 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
                     .imePadding(),
             ) { Toast(it.visuals.message) }
         }
+    }
+}
+
+/** 본문의 링크로 다른 질문을 열기 전에 보던 곳: 그 질문, 그때 넘기던 순서, 위 막대에 보이던 돌아갈 목록의 이름 */
+private data class LinkBack(val id: String, val order: List<String>, val origin: String) {
+    companion object {
+        /** 화면을 돌려 앱 화면을 다시 만들어도 남게 한 줄로 펼쳐 저장한다 (질문마다 ID, 순서, 이름) */
+        val Saver: Saver<List<LinkBack>, Any> = listSaver(
+            save = { stack -> stack.flatMap { listOf(it.id, ArrayList(it.order), it.origin) } },
+            restore = { saved ->
+                saved.chunked(3).map { (id, order, origin) ->
+                    LinkBack(id as String, (order as List<*>).map { it as String }, origin as String)
+                }
+            },
+        )
     }
 }

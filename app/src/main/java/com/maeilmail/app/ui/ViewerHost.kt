@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.maeilmail.app.BuildConfig
+import com.maeilmail.app.data.WebLink
 import org.json.JSONObject
 
 /**
@@ -109,10 +110,14 @@ class ViewerHost(private val context: Context) {
                     if (BuildConfig.DEBUG) Log.d(TAG, "page loaded ${SystemClock.uptimeMillis() - started}ms after create")
                 }
 
-                // 본문 안의 링크는 앱 밖(브라우저)에서 연다. 그 밖의 이동은 막는다
+                // 본문 안의 링크: 다른 질문으로 가는 링크(추가 학습 자료의 "?q=fe-5", 웹 질문 주소)는 앱 안에서 그 질문을 열고,
+                // 그 밖은 앱 밖(브라우저)에서 연다. 상대 링크는 웹 질문 화면을 기준으로 쓰였으므로 웹 주소로 옮겨 본다. 그 밖의 이동은 막는다
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    val uri = request.url
-                    if (uri.scheme in setOf("http", "https", "mailto")) {
+                    val uri = WebLink.webUrl(request.url)
+                    val linked = WebLink.questionId(uri)
+                    if (linked != null) {
+                        onRequest?.invoke("openQuestion", 0, JSONObject().put("id", linked))
+                    } else if (uri.scheme in setOf("http", "https", "mailto")) {
                         try {
                             context.startActivity(Intent(Intent.ACTION_VIEW, uri))
                         } catch (_: ActivityNotFoundException) {

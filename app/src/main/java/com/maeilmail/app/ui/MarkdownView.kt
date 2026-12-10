@@ -58,6 +58,12 @@ data class Neighbor(
         .put("study", study?.toJson() ?: JSONObject.NULL)
 }
 
+/**
+ * 열어 둔 질문 화면에서 앱이 다른 질문으로 바꿀 때 새 문서가 들어오는 쪽 (본문의 링크 → 앞, 링크로 들른 질문에서 뒤로 → 뒤).
+ * 본문 스크립트가 앱의 화면 전환과 같은 움직임으로 보인다. 좌우로 넘기는 것은 본문 스크립트가 따로 움직인다
+ */
+enum class DocEntry(internal val js: String) { Forward("forward"), Back("back") }
+
 /** 화면이 본문 스크립트에 시키는 일 */
 class ViewerController {
     internal var webView: WebView? = null
@@ -100,6 +106,8 @@ fun MarkdownView(
     study: StudyState? = null,
     /** 본문이 화면 아래 끝(손잡이 뒤)까지 닿을 때, 본문의 끝을 그만큼 더 띄운다 */
     bottomInset: Dp = 0.dp,
+    /** key가 바뀌어 다른 질문을 그릴 때 새 문서가 들어오는 쪽 (화면을 처음 열 때와 넘기기에는 쓰지 않는다) */
+    entry: DocEntry = DocEntry.Forward,
     controller: ViewerController = remember { ViewerController() },
     /** 이 화면에서 처음 받은 질문을 글꼴까지 다 그려 화면에 보였을 때 한 번 부른다 (그 전에는 덮어 둔다). 본문 화면을 다 읽은 뒤 알림이 오지 않아도 잠시 뒤에는 부른다 */
     onReady: () -> Unit = {},
@@ -173,6 +181,8 @@ fun MarkdownView(
             .put("iconScale", fontScale.coerceIn(0.8f, 1.3f).toDouble())
             // 이 화면에서 처음 그리는 것이면 본문 스크립트가 앞 화면의 것을 비우고 그린 뒤, 다 그리면 이 번호로 알린다
             .put("open", ticket)
+            // 보던 질문을 다른 질문으로 바꾸면 새 문서가 이쪽에서 들어온다
+            .put("enter", entry.js)
         webView.evaluateJavascript("render($payload)", null)
     }
 
