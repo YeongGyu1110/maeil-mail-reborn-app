@@ -78,6 +78,8 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
     var follow by rememberSaveable { mutableStateOf<String?>(null) }
     // 본문의 링크로 다른 질문을 열기 전에 보던 질문들 (먼저 본 것부터). 뒤로 가면 하나씩 돌아온다
     var linkBack by rememberSaveable(stateSaver = LinkBack.Saver) { mutableStateOf(emptyList<LinkBack>()) }
+    // 열어 둔 질문 화면에서 다른 질문으로 바꿀 때 새 문서가 들어오는 쪽 (링크로 열면 앞, 링크를 누른 질문으로 돌아오면 뒤)
+    var entry by remember { mutableStateOf(DocEntry.Forward) }
 
     // 질문 화면이 빌려 쓰는 본문 화면(WebView). 앱을 켜면 곧바로(시작 화면을 보이는 동안) 만들어 viewer.html·스크립트·글꼴을 읽어 둔다.
     // 만드는 데 화면 스레드를 0.1~0.3초 쓰지만, 시작 화면은 어차피 0.65초 동안 붙잡아 두므로 첫 화면이 늦게 뜨지 않는다
@@ -91,6 +93,7 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
         questionId = id
         questionBack = back
         linkBack = emptyList()
+        entry = DocEntry.Forward
         route = Route.Question
     }
 
@@ -103,6 +106,7 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
         linkBack = linkBack + LinkBack(questionId, order, origin)
         origin = state.catalog.question(questionId)?.label ?: questionId.uppercase()
         order = arrayListOf(id)
+        entry = DocEntry.Forward
         questionId = id
     }
 
@@ -113,6 +117,7 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
             linkBack = linkBack.dropLast(1)
             order = ArrayList(back.order)
             origin = back.origin
+            entry = DocEntry.Back
             questionId = back.id
             return
         }
@@ -225,6 +230,7 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
                         onNavigate = { questionId = it },
                         onOpenLinked = ::openLinked,
                         onBack = ::backFromQuestion,
+                        entry = entry,
                         interrupt = if (openRequest != null && state.loaded) ({ handle(openRequest) }) else null,
                         onStay = onOpenHandled,
                     )

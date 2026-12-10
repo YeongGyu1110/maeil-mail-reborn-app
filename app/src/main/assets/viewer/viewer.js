@@ -145,9 +145,35 @@
     const id = payload.id || '';
     if (id !== question.id && isPassed(id)) return;
     if (id === question.id) passed.clear(); // 앱이 따라잡았다
+    const before = question.id;
     showQuestion(payload);
+    if (before && before !== id) enterDoc(payload.enter);
     tellReady();
   };
+
+  // 앱이 이 화면에서 다른 질문으로 바꿨을 때 (본문의 링크로 다른 질문을 열 때, 링크로 들른 질문에서 뒤로 갈 때, 알림으로 다른 질문을 열 때).
+  // 넘기기와 달리 손가락을 따라 움직이지 않아, 그대로 바꾸면 맨 위로 스크롤된 것으로 잘못 보인다 (#11).
+  // 앱의 화면 전환과 같은 움직임으로 새 문서가 들어온다: 앞으로 가면 오른쪽에서, 뒤로 가면 왼쪽에서 조금 밀려 들어오며 나타난다.
+  // 넘기기로 바꾼 질문은 이미 그려 두었으므로(앱이 뒤따라 render) 여기에 오지 않는다. 화면을 처음 열 때도 오지 않는다 (덮개가 걷힌다)
+  let entering = null;
+
+  function enterDoc(direction) {
+    entering?.cancel();
+    entering = null;
+    if (still()) return;
+    const from = direction === 'back' ? -window.innerWidth / 16 : window.innerWidth / 12;
+    entering = page.animate(
+      [{ opacity: 0, transform: `translate3d(${from}px, 0, 0)` }, { opacity: 1, transform: 'none' }],
+      { duration: 200, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+    );
+    entering.onfinish = () => { entering = null; };
+  }
+
+  // 들어오는 중에 문서를 밀면 움직임을 바로 끝낸다 (그동안은 움직임이 넘기기의 위치를 덮어 손가락을 따라오지 않는다)
+  function endEntering() {
+    entering?.finish();
+    entering = null;
+  }
 
   // ---------- 좌우로 밀어 옆 질문으로 넘기기 (Gmail처럼) ----------
   // 손가락을 따라 문서가 옆으로 움직이고, 옆 질문이 함께 들어온다. 화면 폭의 35%를 넘게 밀었거나 빠르게 튕기면 넘기고, 아니면 제자리로 돌아온다.
@@ -338,6 +364,7 @@
   // 처음 닿은 요소에도 같은 처리를 붙인다. 두 곳에서 받으면 한 번만 처리한다
   function onTouchStart(e) {
     pendingScroll = null;
+    endEntering();
     if (gesture?.mode === 'swipe' && e.touches.length > 1) {
       // 밀던 중에 손가락이 하나 더 닿으면 그만둔다
       const side = gesture.side;
@@ -1293,6 +1320,8 @@
     swipeEra++;
     swipe = { state: 'idle' };
     clearTimeout(peekTimer);
+    entering?.cancel();
+    entering = null;
     for (const el of [page, peeks.prev, peeks.next]) el.classList.remove('is-settling');
     place(0, null);
     neighbors = { prev2: null, prev: null, next: null, next2: null };

@@ -50,6 +50,7 @@ import org.json.JSONObject
  * origin: 돌아갈 목록의 이름 (예: 질문 목록, 복습 필요)
  * order: 이전·다음으로 넘길 순서. 질문 목록에서 열었으면 그 목록에 보이던 순서다.
  * onOpenLinked: 본문의 링크로 다른 질문을 열 때 (메모 창이 열려 있으면 메모 창이 먼저 묻는다).
+ * entry: 이 화면에서 id가 바뀌어 다른 질문을 그릴 때 새 문서가 들어오는 쪽 (링크로 열면 앞, 링크로 들른 질문에서 돌아오면 뒤).
  * interrupt: 앱 밖(알림, 위젯, 메일)에서 다른 화면을 열어 달라고 했을 때 할 일. 그대로 있기로 하면 onStay를 부른다.
  */
 @Composable
@@ -61,6 +62,7 @@ fun QuestionScreen(
     onNavigate: (id: String) -> Unit,
     onOpenLinked: (id: String) -> Unit,
     onBack: () -> Unit,
+    entry: DocEntry = DocEntry.Forward,
     interrupt: (() -> Unit)? = null,
     onStay: () -> Unit = {},
 ) {
@@ -192,6 +194,7 @@ fun QuestionScreen(
                     next2 = order.indexOf(shownQuestion.id).takeIf { it >= 0 }?.let { neighborAt(it + 2) },
                     study = if (records.signedIn) studyOf(records, shownQuestion.id) else null,
                     bottomInset = if (memoOpen) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    entry = entry,
                     controller = viewer,
                     onReady = { docReady = true },
                     onRequest = { name, payload, reply ->
