@@ -33,7 +33,9 @@ import org.json.JSONObject
  *
  * 질문 화면을 닫으면 본문 스크립트가 앞 질문의 것(본문, 읽던 자리, 메모 창, 옆 질문, 학습 기록)을 모두 비운다 (resetDoc).
  * 앞 화면이 기다리던 답(메모 저장 등)은 새 화면에 넘기지 않는다: 빌린 번호가 바뀌면 버린다.
- * 테마나 화면 방향이 바뀌어 앱 화면을 다시 만들면 WebView도 새로 만든다 (그 테마의 ?theme=로 읽는다).
+ * 화면 방향이 바뀌어 앱 화면을 다시 만들면 WebView도 그때의 테마(?theme=)로 새로 만든다.
+ * 테마가 바뀔 때는 앱 화면을 다시 만들지 않으므로(AndroidManifest의 configChanges="uiMode") WebView도 그대로 두고,
+ * 질문을 열 때 render와 setTheme이 지금 테마를 붙인다 (다 그릴 때까지는 덮개가 가린다).
  */
 class ViewerHost(private val context: Context) {
     private var view: WebView? = null

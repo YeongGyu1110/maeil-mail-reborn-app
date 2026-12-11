@@ -23,8 +23,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MaeilMail">
 
+        <!-- configChanges="uiMode": 테마(다크 모드)가 바뀌어도 화면을 다시 만들지 않고 그 자리에서 색만 바꾼다.
+             다시 만들면 그사이 화면 전체가 검게 반짝인다. 색은 Compose(AppTheme)가 그리고, 창 배경·상태 표시줄은 MainActivity가 맞춘다 -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="uiMode"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
