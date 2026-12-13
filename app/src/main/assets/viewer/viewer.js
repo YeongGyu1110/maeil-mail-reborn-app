@@ -622,12 +622,12 @@
     studySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
-  // '내 메모': 본문 끝의 메모 자리로 내려가지 않고 메모 창을 바로 연다 (웹 PR #35).
-  // 초안이 있으면 이어 쓰러 온 것이니 작성으로, 메모만 있으면 읽으려고 여는 일이 많으니 미리보기로 연다
-  // (웹은 메모만 있으면 옆 패널에 메모 보기를 연다. 앱은 메모 창의 미리보기가 그 자리다)
+  // '내 메모': 본문 끝의 메모 자리로 내려가지 않고 메모 창을 바로 연다 (웹 PR #35의 openMemoFor).
+  // 초안이 있으면 이어 쓰러 온 것이니 편집기(작성)로, 메모만 있으면 먼저 메모 보기로 연다 (웹은 옆 패널의 메모 보기)
   statusMemo.addEventListener('click', (e) => {
     e.preventDefault();
-    openEditor({ read: !draftOf() });
+    if (draftOf()) openEditor();
+    else openMemoView();
   });
 
   document.getElementById('memo-repo-pick').addEventListener('click', () => tell('pickRepo'));
@@ -758,6 +758,7 @@
     memoBody.replaceChildren(...nodes);
     // 초안이 있으면 초안 알림의 '이어 쓰기'로 연다 (같은 버튼을 두 번 두지 않는다)
     memoEdit.hidden = !memo || Boolean(draft);
+    renderMemoView();
     // 새로 그린 같은 버튼으로, 그 버튼이 없어졌으면(올리기에 성공했으면, 초안이 사라졌으면) 메모 창을 여는 버튼으로 옮긴다
     if (focusedAction === null) return;
     const same = focusedAction ? memoBody.querySelector(`[data-action="${focusedAction}"]`) : null;
@@ -781,6 +782,8 @@
     saving = false;
     view?.destroy();
     view = null;
+    memoView = null;
+    editorFromView = false;
     memoBody.replaceChildren();
     if (!memoWindow.hidden) hideWindow({ instant: true });
   }
@@ -790,6 +793,8 @@
   // 저장은 초안을 메모로 만들어 커밋한다. 초안은 계정에 두어 PC에서도 이어 쓴다. 저절로 저장하지 않는다 (웹과 같다).
 
   let editor = null;
+  let memoView = null; // 메모 창의 메모 보기 (createMemoPanel). 편집기와 같은 창 자리를 쓴다
+  let editorFromView = false; // 지금 편집기를 메모 보기의 '편집'으로 열었는지 (닫으면 메모 보기로 돌아간다)
   let session = null; // { base: 이 글을 쓰기 시작할 때의 메모, draftAt: 이어 쓰는 초안의 저장 시각(없으면 0), saved: 마지막으로 저장한 글 }
   let conflict = null;
   let menu = null;
@@ -839,10 +844,13 @@
   const MORE_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="10.5" y="3.5" width="3" height="3" rx="0.6"></rect><rect x="10.5" y="10.5" width="3" height="3" rx="0.6"></rect><rect x="10.5" y="17.5" width="3" height="3" rx="0.6"></rect></svg>';
 
   // 편집기(memo-ui.js)의 부품을 그대로 쓰고 자리만 옮긴다: 위 막대에 닫기·보기 전환·변경 사항·저장·더보기, 지면에 질문 제목과 글,
-  // 아래 막대에 서식. 웹 편집기의 머리(제목, ✕)는 위 막대와 지면의 제목이 맡으므로 뗀다
-  // read: 미리보기로 연다 (제목 아래 '내 메모'로 메모를 읽으러 왔을 때). 위 막대의 '작성'을 누르면 바로 고친다
-  function openEditor({ read = false } = {}) {
+  // 아래 막대에 서식. 웹 편집기의 머리(제목, ✕)는 위 막대와 지면의 제목이 맡으므로 뗀다.
+  // 늘 작성으로 열고 자판은 띄우지 않는다 (글 칸을 누르면 뜬다). 메모 보기의 '편집'으로 열었으면 같은 창이 편집기로 바뀐다
+  function openEditor({ fromView = false } = {}) {
     if (editor) return;
+    // 메모 보기에서 '편집'을 눌렀으면 닫을 때 메모 보기로 돌아간다 (웹 editorFromPanel)
+    editorFromView = fromView && Boolean(memoView);
+    memoView = null;
     session = sessionFromRecords();
     commitDraft = {}; // 커밋 메시지는 메모 창을 열 때마다 기본 메시지에서 시작한다
     editor = UI.createMemoEditor({
@@ -905,10 +913,8 @@
     el.prepend(bar, paper);
     el.append(tools);
 
-    memoWindow.replaceChildren(el);
-    showWindow();
+    putWindow(el);
     editor.mount(); // 편집기는 늘 작성으로 연다 (웹 PR #35부터 웹도 마지막에 고른 보기를 기억하지 않는다)
-    if (read) $('.memo-mode[data-mode="preview"]').click(); // 보기 전환은 편집기가 맡으므로 그 버튼으로 바꾼다
     renderDraftState();
     renderSaveButton();
     // 앱은 기록을 열 때 1분이 지났을 때만 다시 읽어, 다른 기기에서 방금 저장한 초안이나 메모가 아직 없을 수 있다.
@@ -950,6 +956,15 @@
     memoWindow.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100 }).finished.then(done, done);
   }
 
+  // 메모 창에 화면(메모 보기, 편집기)을 놓는다. 이미 떠 있으면 내용만 바꾼다 (보기 ↔ 편집은 창이 움직이지 않는다. 웹의 패널과 같다)
+  function putWindow(el) {
+    const shown = document.documentElement.classList.contains('is-writing'); // 닫히는 중이면 빠졌다 (hideWindow)
+    memoWindow.replaceChildren(el);
+    if (!shown) showWindow();
+  }
+
+  // 편집기를 닫는다. 메모 보기의 '편집'으로 열었으면 저장했든 아니든(←, 뒤로 가기, 초안을 지웠을 때) 메모 보기로 돌아가고 ('편집'의 짝),
+  // 아니면 메모 창을 닫고 본문의 메모 자리를 새로 그린다 (fresh: 방금 저장한 메모를 잠깐 밝힌다). 메모가 없어졌으면 늘 창을 닫는다
   function closeEditor({ fresh = false } = {}) {
     closeMenu();
     conflict = null;
@@ -959,9 +974,77 @@
     saving = false;
     commitDraft = {};
     document.activeElement?.blur();
-    hideWindow();
-    renderMemo({ fresh });
+    const backToView = editorFromView && Boolean(memoText());
+    editorFromView = false;
+    if (backToView) setMemoView(); // 그 글과 꼬리는 아래 renderMemo가 채운다
+    else hideWindow();
+    renderMemo({ fresh: fresh && !backToView });
     renderStatus();
+  }
+
+  // ---------- 메모 보기 ----------
+  // 메모만 있을 때 '내 메모'로 열면, 메모 창에 먼저 마크다운으로 그린 메모를 보인다 (웹 PR #35의 패널 메모 보기, createMemoPanel).
+  // 위 막대에 닫기와 '편집', 지면에 질문 제목과 메모 전체(접지 않는다), 아래에 저장 시각과 GitHub 상태('올리기').
+  // '편집'을 누르면 같은 창이 편집기(작성)로 바뀐다. 웹 메모 보기의 머리(제목, 편집, ✕)는 위 막대와 지면의 제목이 맡으므로 뗀다
+
+  // 메모 보기를 연다. 메모가 없으면 편집기를 연다 (웹 openMemo)
+  function openMemoView() {
+    if (editor) return;
+    if (!memoText()) {
+      openEditor();
+      return;
+    }
+    if (!memoView) setMemoView();
+    renderMemoView();
+  }
+
+  // 메모 창에 메모 보기를 둔다 (이미 떠 있으면 편집기 자리에). 글과 꼬리는 renderMemoView가 채운다
+  function setMemoView() {
+    memoView = UI.createMemoPanel({
+      title: '내 메모',
+      subtitle: question.id.toUpperCase(),
+      onEdit: () => openEditor({ fromView: true }),
+      onClose: closeMemoView,
+    });
+    const el = memoView.el;
+    const $ = (selector) => el.querySelector(selector);
+    el.classList.add('is-window');
+
+    const bar = make('header', 'win-bar');
+    const back = make('button', 'win-icon');
+    back.type = 'button';
+    back.setAttribute('aria-label', '닫기');
+    back.innerHTML = BACK_ICON;
+    back.addEventListener('click', closeMemoView);
+    bar.append(back, $('[data-action="panel-edit"]')); // 편집기의 저장 자리 (막대의 오른쪽 끝)
+
+    const paper = make('div', 'win-paper');
+    const head = make('div', 'win-head');
+    head.append(make('div', 'doc-meta', meta.textContent), make('h2', 'win-title', title.textContent));
+    paper.append(head, $('.memo-panel-content'), $('.memo-panel-foot'));
+    el.replaceChildren(bar, paper);
+    // 꼬리의 '올리기' (본문의 메모 자리와 같은 꼬리를 쓴다: memoFoot)
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-action="memo-recommit"]')) recommit();
+    });
+    putWindow(el);
+  }
+
+  // 지금 기록으로 메모 보기를 다시 그린다 (renderMemo가 부른다). 다른 곳에서 메모를 지웠으면 닫는다 (웹 renderMemoPanel)
+  function renderMemoView() {
+    if (!memoView) return;
+    const memo = memoText();
+    if (!memo) closeMemoView();
+    else memoView.update({ text: memo, footNode: memoFoot() });
+  }
+
+  // ←, 뒤로 가기, 다른 곳에서 메모를 지웠을 때 메모 보기를 닫는다
+  function closeMemoView() {
+    if (!memoView) return;
+    const hadFocus = memoWindow.contains(document.activeElement);
+    memoView = null;
+    hideWindow();
+    if (hadFocus) focusMemoEntry();
   }
 
   // 저장 직전에 이 초안과 메모를 새로 읽어, 메모 창을 연 뒤 다른 곳(PC 등)에서 바뀌었는지 본다 (웹 catchUp과 같다).
@@ -1222,7 +1305,10 @@
   // 메모 창을 닫아도 되는지 묻고 닫는다 (←, 뒤로 가기, 앱이 다른 화면을 열려 할 때).
   // 저장하지 않은 변경이 있으면 초안으로 저장할지, 버릴지 묻는다 (브라우저의 페이지 이탈 경고와 같다). 닫았으면 true
   async function leaveWindow() {
-    if (!editor) return true;
+    if (!editor) {
+      closeMemoView(); // 메모 보기는 물을 것이 없다
+      return true;
+    }
     if (saving) return false;
     closeMenu();
     if (conflict) conflict.el.querySelector('[data-action="conflict-cancel"]').click(); // 고르던 것은 버리고 합치기 전의 글로 묻는다
@@ -1257,9 +1343,13 @@
     await leaveWindow();
   }
 
-  // ←와 뒤로 가기: 펼친 목록을 닫고, 겹친 곳을 고르던 중이면 고르기를 그만두고, 아니면 메모 창을 닫는다
+  // ←와 뒤로 가기: 펼친 목록을 닫고, 겹친 곳을 고르던 중이면 고르기를 그만두고, 아니면 편집기를 닫는다 (메모 보기에서 열었으면 메모 보기로).
+  // 메모 보기면 메모 창을 닫는다
   function windowBack() {
-    if (!editor) return;
+    if (!editor) {
+      closeMemoView();
+      return;
+    }
     if (menu) closeMenu();
     else if (conflict) conflict.el.querySelector('[data-action="conflict-cancel"]').click();
     else requestClose();

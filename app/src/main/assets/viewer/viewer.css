@@ -409,7 +409,7 @@ body {
 .memo-body > .memo-view.is-collapsed { cursor: pointer; }
 .memo-empty:active { background: var(--bg-subtle); }
 
-/* ---------- 메모 창: 메모를 고칠 때 본문 위에 겹쳐 여는 한 화면 (viewer.js openEditor) ----------
+/* ---------- 메모 창: 메모를 보고 고칠 때 본문 위에 겹쳐 여는 한 화면 (viewer.js setMemoView, openEditor) ----------
    Gmail의 답장 창처럼 질문 화면의 위아래 막대를 가리고(앱이 숨긴다) 화면 전체를 쓴다.
    위 막대에 닫기·보기 전환·저장·더보기, 지면에 질문 제목과 글, 아래 막대에 서식. 막대는 캔버스, 글은 지면, 구분은 선이다.
    편집기(memo-ui.js)의 부품을 그대로 쓰고 자리만 옮기므로, 편집기 모양(memo.css)을 이기도록 #memo-window로 시작한다 */
@@ -564,6 +564,27 @@ html.is-writing, html.is-writing body { overflow: hidden; }
 /* 커밋 안내는 길어서 늘 다음 줄에 둔다 (줄 첫머리에 구분점이 오지 않게) */
 .win-tail .memo-commit-note { flex-basis: 100%; }
 .win-tail .memo-commit-note::before { content: none !important; }
+
+/* 메모 보기 (viewer.js setMemoView): 편집기와 같은 위 막대·지면을 쓴다. '편집'은 편집기의 저장 자리(막대 오른쪽 끝)에 같은 모양으로 둔다 */
+#memo-window .memo-panel { flex: 1; min-height: 0; height: auto; }
+#memo-window .memo-panel .win-paper { cursor: default; }
+
+#memo-window [data-action="panel-edit"] {
+  height: 48px;
+  margin-left: auto;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  background: none;
+  box-shadow: none;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+#memo-window [data-action="panel-edit"]:active { background: var(--bg-hover); }
+/* 메모는 편집기의 미리보기와 같은 자리에 그리고(보기 ↔ 편집을 오가도 글이 움직이지 않는다), 꼬리는 편집기의 글 아래 줄과 같다 */
+#memo-window .memo-panel-content { padding: 18px 20px; }
+#memo-window .memo-panel-foot { min-height: 0; padding: 6px 20px 14px; border: none; }
 
 /* 아래 막대: 서식 버튼만 (보기 전환은 위 막대로 옮겼다). 미리보기·변경 사항에서는 치워 지면을 넓힌다 */
 #memo-window .memo-toolbar {
