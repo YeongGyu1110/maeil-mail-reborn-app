@@ -34,6 +34,11 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -80,11 +85,14 @@ fun QuestionScreen(
     val viewer = remember { ViewerController() }
     // 메모 창이 열려 있는지 (본문 스크립트가 알려 준다)
     var memoOpen by remember { mutableStateOf(false) }
-    // 본문 화면이 커밋 창을 띄웠는지 (본문 스크립트가 알려 준다). 그동안 뒤로 가기는 커밋 창을 닫고, 본문 밖(위 막대 등)도 어둡게 덮는다
+    // 본문 화면이 커밋 창을 띄웠는지 (본문 스크립트가 알려 준다). 그동안 뒤로 가기는 커밋 창을 닫고,
+    // 본문 밖(위 막대 등)도 어둡게 덮고 누를 수 없게 한다 (웹의 커밋 창처럼 그 뒤의 것은 아무것도 누를 수 없다)
     var modalOpen by remember { mutableStateOf(false) }
     // 본문 화면(WebView)이 놓인 자리 (이 화면 기준). 커밋 창이 떠 있으면 그 밖을 커밋 창의 뒤 막(::backdrop)과 같은 색으로 덮는다
     var docBounds by remember { mutableStateOf(Rect.Zero) }
     var screenOrigin by remember { mutableStateOf(Offset.Zero) }
+    /** 본문 화면의 자리 (이 화면의 좌표) */
+    fun docArea() = docBounds.translate(-screenOrigin)
     var confirm by remember { mutableStateOf<ConfirmRequest?>(null) }
     var pickingRepo by remember { mutableStateOf(false) }
     // 메모 창에 닫아도 되는지 물은 것: 번호 → (닫았을 때 할 일, 그대로 있을 때 할 일)
@@ -161,9 +169,27 @@ fun QuestionScreen(
             .drawWithContent {
                 drawContent()
                 if (!modalOpen) return@drawWithContent
-                val doc = docBounds.translate(-screenOrigin)
+                val doc = docArea()
                 if (doc.top > 0f) drawRect(DialogScrim, size = size.copy(height = doc.top))
                 if (doc.bottom < size.height) drawRect(DialogScrim, topLeft = Offset(0f, doc.bottom), size = size.copy(height = size.height - doc.bottom))
+            }
+            // 덮은 곳은 누를 수도 없다: 커밋 창은 웹처럼 창 밖을 눌러도 닫히지 않고 그 뒤의 것도 누를 수 없는데(모달), 본문 화면 안은
+            // 커밋 창이 막지만 본문 밖(위 막대의 ←·별표)은 앱의 것이라 그대로 눌렸다. 커밋 창이 떠 있는 동안 본문 밖에서 시작한 손가락은
+            // 아래의 버튼에 닿기 전에 받아 버린다. 본문 안에서 시작해 밖으로 나간 손가락(바뀐 줄을 넘기다 위로 끈 때 등)은 그대로 둔다
+            .pointerInput(modalOpen) {
+                if (!modalOpen) return@pointerInput
+                awaitPointerEventScope {
+                    val blocked = HashSet<PointerId>()
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        for (change in event.changes) {
+                            if (change.changedToDownIgnoreConsumed() && !docArea().contains(change.position)) blocked += change.id
+                            if (change.id !in blocked) continue
+                            change.consume()
+                            if (change.changedToUpIgnoreConsumed()) blocked -= change.id
+                        }
+                    }
+                }
             }
             .imePadding(),
     ) {
