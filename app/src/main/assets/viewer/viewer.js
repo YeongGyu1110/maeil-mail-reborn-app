@@ -9,6 +9,7 @@
   const content = document.getElementById('content');
   const Core = window.MemoCore;
   const UI = window.MemoUI;
+  const MemoView = window.MemoView; // 본문 끝의 메모 보기 (앱에만 있다. memo-view.js)
   const { mergeMemo } = window.MemoMerge;
 
   // ---------- 앱에 부탁하기: MaeilApp.request(이름, 번호, JSON) → 앱이 __reply(번호, 결과)로 답한다 ----------
@@ -263,7 +264,7 @@
       const nodes = [];
       if (record.draft) nodes.push(draftNotice(record.draft));
       if (record.memo) {
-        const view = UI.createMemoView(record.memo, { id: `peek-${data.id}` });
+        const view = MemoView.createMemoView(record.memo, { id: `peek-${data.id}` });
         panel.views.push(view);
         nodes.push(view.el, memoFoot(record));
       } else if (!record.draft) {
@@ -740,7 +741,7 @@
     const nodes = [];
     if (draft) nodes.push(draftNotice(draft));
     if (memo) {
-      view = UI.createMemoView(memo, { id: question.id });
+      view = MemoView.createMemoView(memo, { id: question.id });
       if (fresh) view.el.classList.add('is-fresh');
       nodes.push(view.el, memoFoot());
     } else if (!draft) {

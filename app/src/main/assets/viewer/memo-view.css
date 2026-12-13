@@ -1,0 +1,144 @@
+/* 본문 끝 '내 메모'의 메모 보기(memo-view.js)와 빈 글쓰기 칸. 앱에만 있는 파일이다.
+   웹은 2026-12-01(웹 PR #28)부터 메모를 패널에서만 보이게 바꾸며 memo.css에서 이 모양을 지웠다.
+   앱은 본문 끝에서 계속 보이므로(memo-view.js 참고) 웹에서 지운 때(웹 42cbcb4)의 모양을 그대로 옮겨 두었다. */
+
+/* ---------- 메모가 없을 때: 빈 글쓰기 칸 (칸 전체가 버튼) ----------
+   GitHub 댓글 칸처럼 아직 아무것도 쓰지 않은 입력칸으로 보인다. 누르면 메모 창이 열린다.
+   채운 버튼을 두지 않는다: 메모는 본문(답변)보다 앞서 눈길을 끌 이유가 없다 */
+.memo-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  min-height: 116px;
+  padding: 16px 18px 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--bg-paper);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.75;
+  text-align: left;
+  word-break: keep-all;
+  cursor: text;
+  transition: border-color 0.15s;
+}
+
+.memo-empty:hover { border-color: var(--text-muted); }
+
+.memo-empty-text { flex: 1; }
+
+.memo-empty-hint {
+  align-self: flex-end;
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ---------- 메모 보기: 마크다운으로 그린 메모 한 장 ---------- */
+.memo-view {
+  position: relative;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--bg-paper);
+}
+
+.memo-view-content {
+  padding: 18px 22px 20px;
+}
+
+/* 원문을 그대로 보여줄 때 (마크다운 파서를 받지 못했을 때) */
+.memo-view-content.is-plain { white-space: pre-wrap; }
+
+/* 긴 메모는 앞부분만 보이고 아래를 흐리게 지운다. 흐림은 배경색과 상관없이 글자에만 걸리도록 mask를 쓴다 */
+.memo-view.is-collapsed .memo-view-content {
+  max-height: var(--memo-collapsed, 300px);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 120px), transparent calc(100% - 8px));
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 120px), transparent calc(100% - 8px));
+}
+
+.memo-view.is-animating .memo-view-content {
+  overflow: hidden;
+  transition: max-height 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* 펼치기/접기: 메모 아래 가운데에 둔 버튼. 모서리는 다른 버튼·떠 있는 요소(알림, 펼침 메뉴)처럼 4px이고,
+   본문 위에 떠 있다는 것은 테두리와 그림자로 드러낸다.
+   접힌 동안에는 흐려진 끝자락 위에 올라앉고, 펼친 동안에는 화면 아래에 붙어 따라와서 긴 메모를 읽다가 어디서든 접을 수 있다 */
+.memo-view-more {
+  display: flex;
+  justify-content: center;
+  padding: 0 12px 14px;
+  pointer-events: none;
+}
+
+.memo-view.is-collapsed .memo-view-more {
+  position: relative;
+  margin-top: -34px;
+}
+
+.memo-view:not(.is-collapsed) .memo-view-more {
+  position: sticky;
+  bottom: 14px;
+  z-index: 2;
+}
+
+.memo-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px 0 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--bg-paper);
+  box-shadow: 0 1px 2px rgba(20, 23, 26, 0.06), 0 4px 14px rgba(20, 23, 26, 0.1);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color 0.15s, border-color 0.15s, transform 0.15s;
+}
+
+[data-theme="dark"] .memo-view-toggle { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+
+.memo-view-toggle:hover {
+  border-color: var(--rule-strong);
+  background: var(--bg-subtle);
+}
+
+.memo-view-toggle:active { transform: scale(0.98); }
+
+.memo-view-toggle svg {
+  color: var(--text-muted);
+  transition: transform 0.2s;
+}
+
+.memo-view-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+.memo-view-toggle-sub {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.memo-view-toggle-sub::before {
+  content: "·";
+  margin-right: 6px;
+}
+
+/* 방금 저장한 메모를 잠깐 강조한다 */
+.memo-view.is-fresh { animation: memo-fresh 1.4s ease-out; }
+
+@keyframes memo-fresh {
+  0% { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-light); }
+  100% { border-color: var(--rule); box-shadow: 0 0 0 3px transparent; }
+}
+
+@media (max-width: 640px) {
+  .memo-view-content { padding: 16px 16px 18px; }
+}
