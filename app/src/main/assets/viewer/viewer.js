@@ -1132,7 +1132,9 @@
   // GitHub에 올리지 못한 커밋의 메시지 { id, summary, description } ('올리기'에서 다시 채운다. 질문 화면을 닫으면 잊는다)
   let unsentCommit = null;
   let dialogsOpen = 0;
-  let recommitting = false;
+  // 지금 하고 있는 '올리기' (하나씩만 한다). 질문 화면을 닫으면 잊는다 (resetDoc): 닫으면 앱에 부탁한 답이 오지 않아
+  // 그 '올리기'는 끝나지 않으므로, 잊지 않으면 다음에 여는 질문 화면에서 '올리기'를 눌러도 아무 일이 없다
+  let recommitting = null;
 
   // 커밋 창을 띄우는 동안 앱에 알린다: 뒤로 가기는 커밋 창을 닫고(memoBack), 본문 화면 밖(위 막대 등)도 어둡게 덮는다.
   // 휴대폰에서는 창을 열 때 자판을 띄우지 않는다: 대개 기본 메시지 그대로 커밋하고, 자판이 화면 절반을 가리면 바뀐 줄과
@@ -1316,7 +1318,8 @@
     const id = question.id;
     const memo = memoText();
     if (!willCommit(memo)) return;
-    recommitting = true;
+    const run = {};
+    recommitting = run;
     try {
       const kept = unsentCommit?.id === id ? unsentCommit : {};
       const exists = await memoFileKnown(id, memo);
@@ -1346,7 +1349,8 @@
       if (result.committed) unsentCommit = null;
       if (id === question.id && !editor) renderMemo();
     } finally {
-      recommitting = false;
+      // 질문 화면을 닫았다 다시 열어 새로 시작한 '올리기'가 있으면 그것을 지우지 않는다
+      if (recommitting === run) recommitting = null;
     }
   }
 
@@ -1426,6 +1430,7 @@
     readyTold = false;
     resetMemo();
     draftSaving = null;
+    recommitting = null; // 하던 '올리기'도 답이 오지 않아 끝나지 않는다. 다음 화면에서 다시 올릴 수 있게 잊는다
     if (oldDrafts === 'moving') oldDrafts = 'unchecked'; // 기다리던 답이 오지 않으니 다음에 다시 한다
     waiting.clear();
     // 넘기기
