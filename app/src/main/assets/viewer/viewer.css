@@ -479,13 +479,23 @@ html.is-writing, html.is-writing body { overflow: hidden; }
 
 #memo-window .memo-mode { font-weight: 500; color: var(--text-muted); }
 #memo-window .memo-mode[aria-pressed="true"] { font-weight: 700; color: var(--text-main); }
-#memo-window .memo-mode[data-mode="split"] { display: none; }
 #memo-window .memo-editor-buttons { gap: 0; }
 #memo-window [data-action="save"] { padding: 0 12px; font-weight: 700; color: var(--primary); }
 #memo-window [data-action="save"]:disabled { opacity: 1; color: var(--text-muted); }
 #memo-window .memo-mode:active,
 #memo-window [data-action="save"]:active:not(:disabled) { background: var(--bg-hover); }
-#memo-window [data-action="cancel"] { display: none; }
+
+/* 변경 사항: 저장한 메모와 견준 바뀐 줄 수('+3 −1'). 바뀐 줄이 있을 때만 저장 앞에 보이고, 누르면 지면이 바뀐 줄로 바뀐다.
+   위 막대에는 면을 깔지 않으므로, 변경 사항을 보는 동안에는 숫자 아래에 선을 긋는다 (그동안 작성·미리보기는 흐린 글자다) */
+#memo-window .memo-changes-btn { height: 48px; padding: 0 8px; gap: 5px; background: none; }
+#memo-window .memo-changes-btn:active { background: var(--bg-hover); }
+#memo-window .memo-changes-btn .memo-diff-stat { font-size: 13px; }
+#memo-window .memo-changes-btn[aria-pressed="true"] { background: none; }
+#memo-window .memo-changes-btn[aria-pressed="true"] .memo-diff-stat {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
 
 /* 지면: 질문 제목과 글. 글 칸에 테두리나 면을 두지 않고, 글 길이만큼 늘어나 지면째로 넘긴다 */
 .win-paper {
@@ -520,8 +530,10 @@ html.is-writing, html.is-writing body { overflow: hidden; }
   overflow-wrap: break-word;
 }
 
-#memo-window .memo-panes { display: flex; flex: 1 0 auto; }
-#memo-window .memo-pane-preview { flex: 1; min-width: 0; }
+#memo-window .memo-panes { display: flex; flex: 1 0 auto; padding: 0; }
+/* 미리보기·변경 사항도 칸 안에서 넘기지 않고 지면째로 넘긴다 (웹은 패널 높이에 맞춘 칸 안에서 넘긴다) */
+#memo-window .memo-pane-preview,
+#memo-window .memo-pane-changes { flex: 1; min-width: 0; height: auto; overflow: visible; }
 
 #memo-window .memo-input {
   flex: 1;
@@ -532,6 +544,7 @@ html.is-writing, html.is-writing body { overflow: hidden; }
 }
 
 #memo-window .memo-preview { min-height: 0; padding: 18px 20px; cursor: default; }
+#memo-window .memo-changes { padding: 16px 20px 18px; cursor: default; }
 
 /* 글 아래: 글자 수 · 초안 상태 · 경고 · 커밋 안내 */
 .win-tail {
@@ -548,13 +561,11 @@ html.is-writing, html.is-writing body { overflow: hidden; }
 #memo-window .win-tail > * { margin: 0; padding: 0; } /* 편집기의 꼬리 여백(memo.css)을 지운다 */
 .win-tail > :empty { display: none; }
 .win-tail > :not(:empty) ~ :not(:empty)::before { content: "·"; margin-right: 8px; }
-/* 자판 단축키 안내는 휴대폰에서 쓸 일이 드물어, 경고(비운 채 저장하면 지워요)만 보인다 */
-.win-tail .memo-hint:not(.is-warning) { display: none; }
 /* 커밋 안내는 길어서 늘 다음 줄에 둔다 (줄 첫머리에 구분점이 오지 않게) */
 .win-tail .memo-commit-note { flex-basis: 100%; }
 .win-tail .memo-commit-note::before { content: none !important; }
 
-/* 아래 막대: 서식 버튼만 (보기 전환은 위 막대로 옮겼다). 미리보기에서는 치워 지면을 넓힌다 */
+/* 아래 막대: 서식 버튼만 (보기 전환은 위 막대로 옮겼다). 미리보기·변경 사항에서는 치워 지면을 넓힌다 */
 #memo-window .memo-toolbar {
   flex: none;
   flex-wrap: nowrap;
@@ -566,7 +577,7 @@ html.is-writing, html.is-writing body { overflow: hidden; }
   background: var(--bg-canvas);
 }
 
-#memo-window .memo-editor[data-mode="preview"] .memo-toolbar { display: none; }
+#memo-window .memo-editor:not([data-mode="write"]) .memo-toolbar { display: none; }
 #memo-window .memo-format { flex: 1; justify-content: space-between; margin: 0; }
 #memo-window .memo-format-btn { width: 38px; height: 44px; }
 #memo-window .memo-format-btn:active { background: var(--bg-hover); color: var(--text-main); }
@@ -585,7 +596,9 @@ html.is-writing, html.is-writing body { overflow: hidden; }
   flex: 1 1 0;
   flex-direction: column;
   min-height: 420px;
+  height: auto;
   margin: 16px 20px;
+  padding: 0;
   cursor: default;
 }
 

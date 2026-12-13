@@ -589,6 +589,7 @@
   // 바꾸고 알린다. 쓰기 시작했으면 그대로 두고, 저장할 때 새로 읽어 합친다 (웹 renderRecords와 같다)
   function adoptRecords() {
     editor.setHasMemo(Boolean(memoText()));
+    editor.refreshChanges(); // 변경 사항('+3 −1')이 견주는 저장된 메모를 새 기록으로
     if (hasUnsaved() || conflict || saving || draftSaving) return;
     const previous = session;
     const next = sessionFromRecords();
@@ -820,13 +821,15 @@
   const BACK_ICON = ICON('<path d="M19 12H5"></path><path d="m12 19-7-7 7-7"></path>');
   const MORE_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="10.5" y="3.5" width="3" height="3" rx="0.6"></rect><rect x="10.5" y="10.5" width="3" height="3" rx="0.6"></rect><rect x="10.5" y="17.5" width="3" height="3" rx="0.6"></rect></svg>';
 
-  // 편집기(memo-ui.js)의 부품을 그대로 쓰고 자리만 옮긴다: 위 막대에 닫기·보기 전환·저장·더보기, 지면에 질문 제목과 글, 아래 막대에 서식
+  // 편집기(memo-ui.js)의 부품을 그대로 쓰고 자리만 옮긴다: 위 막대에 닫기·보기 전환·변경 사항·저장·더보기, 지면에 질문 제목과 글,
+  // 아래 막대에 서식. 웹 편집기의 머리(제목, ✕)는 위 막대와 지면의 제목이 맡으므로 뗀다
   function openEditor() {
     if (editor) return;
     session = sessionFromRecords();
     editor = UI.createMemoEditor({
       text: session.saved,
       hasMemo: Boolean(memoText()),
+      getMemo: memoText, // 변경 사항('+3 −1')은 저장한 메모와 견준다. 그사이 기록이 바뀌어도 따라간다
       commitNote: study?.canCommit ? `저장하면 ${study.repo}의 ${question.id}.md로 커밋돼요` : '',
       ariaLabel: `${question.id.toUpperCase()} 메모`,
       onInput: () => {
@@ -841,6 +844,7 @@
     const el = editor.el;
     const $ = (selector) => el.querySelector(selector);
     el.classList.add('is-window');
+    $('.memo-editor-head').remove();
 
     const bar = make('header', 'win-bar');
     const back = make('button', 'win-icon');
@@ -848,6 +852,7 @@
     back.setAttribute('aria-label', '닫기');
     back.innerHTML = BACK_ICON;
     back.addEventListener('click', windowBack);
+    // 변경 사항 · 저장 · 더보기: 변경 사항('+3 −1')은 바뀐 줄이 있을 때만 보인다 (웹처럼 저장 바로 옆)
     const buttons = $('.memo-editor-buttons');
     const more = $('[data-action="more"]');
     more.className = 'win-icon';
@@ -863,7 +868,7 @@
     paper.append(head, $('.memo-panes'), tail);
     // 글 칸 아래 빈 곳을 눌러도 이어 쓴다
     paper.addEventListener('click', (e) => {
-      if (e.target === paper && el.dataset.mode !== 'preview') editor.focus();
+      if (e.target === paper && el.dataset.mode === 'write') editor.focus();
     });
 
     // 서식 버튼이나 더보기를 눌러도 글 칸의 초점(자판)이 풀리지 않게 한다
@@ -875,9 +880,7 @@
 
     memoWindow.replaceChildren(el);
     showWindow();
-    editor.mount();
-    // 늘 작성으로 연다 (미리보기는 위 막대에서 바꾼다)
-    $('.memo-mode[data-mode="write"]').click();
+    editor.mount(); // 편집기는 늘 작성으로 연다 (웹 PR #35부터 웹도 마지막에 고른 보기를 기억하지 않는다)
     editor.focus();
     renderDraftState();
     renderSaveButton();
