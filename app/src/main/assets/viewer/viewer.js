@@ -801,7 +801,6 @@
   function blockTooLong(text) {
     if (text.length <= Core.MEMO_MAX) return false;
     toast(`${Core.MEMO_MAX.toLocaleString()}자를 넘었어요(${text.length.toLocaleString()}자). 줄인 뒤 저장해 주세요.`);
-    editor.focus({ keepSelection: true });
     return true;
   }
 
@@ -850,6 +849,7 @@
     });
     const el = editor.el;
     const $ = (selector) => el.querySelector(selector);
+    const input = $('.memo-input'); // 아래에서 지면으로 옮기기 전에 잡아 둔다
     el.classList.add('is-window');
     $('.memo-editor-head').remove();
 
@@ -877,6 +877,13 @@
     paper.addEventListener('click', (e) => {
       if (e.target === paper && el.dataset.mode === 'write') editor.focus();
     });
+    // 편집기는 '작성'으로 바꾸거나 변경 사항을 끄면 바로 이어 쓰도록 글 칸에 초점을 준다 (웹). 휴대폰에서는 자판이 바로 올라와
+    // 지면 절반을 가리므로, 누르기 전에 글 칸에서 쓰던 중이 아니었으면 같은 클릭 안에서 초점을 거둔다 (자판은 뜨지 않는다)
+    let wasTyping = false;
+    el.addEventListener('pointerdown', () => (wasTyping = document.activeElement === input), true);
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('.memo-mode, .memo-changes-btn') && !wasTyping && document.activeElement === input) input.blur();
+    });
 
     // 서식 버튼이나 더보기를 눌러도 글 칸의 초점(자판)이 풀리지 않게 한다
     const tools = $('.memo-toolbar');
@@ -888,7 +895,6 @@
     memoWindow.replaceChildren(el);
     showWindow();
     editor.mount(); // 편집기는 늘 작성으로 연다 (웹 PR #35부터 웹도 마지막에 고른 보기를 기억하지 않는다)
-    editor.focus();
     renderDraftState();
     renderSaveButton();
     // 앱은 기록을 열 때 1분이 지났을 때만 다시 읽어, 다른 기기에서 방금 저장한 초안이나 메모가 아직 없을 수 있다.
@@ -971,10 +977,7 @@
         no: '계속 쓰기',
         tone: 'primary',
       });
-      if (!again || !editor) {
-        editor?.focus({ keepSelection: true });
-        return false;
-      }
+      if (!again || !editor) return false;
       session = { ...session, draftAt: 0, saved: memoText() };
       return true;
     }
@@ -994,7 +997,6 @@
       editor.setText(result.text);
       renderDraftState();
       renderSaveButton();
-      editor.focus({ keepSelection: true });
       toast(`다른 곳에서 고친 내용을 합쳤어요. 확인한 뒤 다시 저장해 주세요.${overLimitNote(result.text)}`);
       return false;
     }
@@ -1020,7 +1022,6 @@
         editor.setText(text);
         renderDraftState();
         renderSaveButton();
-        editor.focus();
         toast(`고른 글을 합쳐 편집기에 넣었어요. 다듬은 뒤 다시 저장해 주세요.${overLimitNote(text)}`);
       },
       onCancel() {
@@ -1028,7 +1029,6 @@
         session = previous;
         renderDraftState();
         renderSaveButton();
-        editor?.focus({ keepSelection: true });
       },
     });
     el.classList.add('is-resolving');
@@ -1186,15 +1186,11 @@
     });
     if (!editor || id !== question.id) return null;
     commitDraft = { summary: result.summary, description: result.description };
-    if (!result.confirmed) {
-      editor.focus({ keepSelection: true });
-      return null;
-    }
+    if (!result.confirmed) return null;
     // 창을 연 사이 메모 창의 글이 바뀌었으면(다른 곳에서 바뀐 기록을 새로 읽어, 고치지 않던 글을 바꾼 때) 확인한 바뀐 줄과
     // 다른 글을 커밋하게 되므로 저장하지 않는다. 쓴 커밋 메시지는 남아 다시 저장하면 채워진다
     if (editorText() !== text) {
       toast('커밋 창을 연 사이 메모 창의 글이 바뀌었어요. 확인한 뒤 다시 저장해 주세요.');
-      editor.focus({ keepSelection: true });
       return null;
     }
     return commitDraft;
@@ -1242,7 +1238,7 @@
 
   async function requestClose() {
     if (!editor || saving) return;
-    if (!(await leaveWindow())) editor?.focus({ keepSelection: true });
+    await leaveWindow();
   }
 
   // ←와 뒤로 가기: 펼친 목록을 닫고, 겹친 곳을 고르던 중이면 고르기를 그만두고, 아니면 메모 창을 닫는다
@@ -1263,7 +1259,6 @@
   window.requestLeave = async function (seq) {
     closeDialogs();
     const left = await leaveWindow();
-    if (!left) editor?.focus({ keepSelection: true });
     tell('leave', { seq, left });
   };
 
@@ -1277,10 +1272,7 @@
       yes: '삭제',
       no: '취소',
     });
-    if (!yes) {
-      editor?.focus({ keepSelection: true });
-      return;
-    }
+    if (!yes) return;
     const id = question.id;
     saving = true;
     editor?.setBusy(true);
@@ -1307,10 +1299,7 @@
       yes: '삭제',
       no: '취소',
     });
-    if (!yes) {
-      editor?.focus({ keepSelection: true });
-      return;
-    }
+    if (!yes) return;
     const id = question.id;
     saving = true;
     editor?.setBusy(true);
