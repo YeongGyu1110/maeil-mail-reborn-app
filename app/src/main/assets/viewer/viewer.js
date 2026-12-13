@@ -9,6 +9,7 @@
   const content = document.getElementById('content');
   const Core = window.MemoCore;
   const UI = window.MemoUI;
+  const MemoView = window.MemoView; // 본문 끝의 메모 보기 (앱에만 있다. memo-view.js)
   const { mergeMemo } = window.MemoMerge;
 
   // ---------- 앱에 부탁하기: MaeilApp.request(이름, 번호, JSON) → 앱이 __reply(번호, 결과)로 답한다 ----------
@@ -146,6 +147,7 @@
     if (id !== question.id && isPassed(id)) return;
     if (id === question.id) passed.clear(); // 앱이 따라잡았다
     const before = question.id;
+    if (id !== before) closeDialogs(); // 다른 질문으로 넘어가면 앞 질문의 커밋 창은 닫는다 (커밋하지 않은 것으로 끝난다)
     showQuestion(payload);
     if (before && before !== id) enterDoc(payload.enter);
     tellReady();
@@ -263,7 +265,7 @@
       const nodes = [];
       if (record.draft) nodes.push(draftNotice(record.draft));
       if (record.memo) {
-        const view = UI.createMemoView(record.memo, { id: `peek-${data.id}` });
+        const view = MemoView.createMemoView(record.memo, { id: `peek-${data.id}` });
         panel.views.push(view);
         nodes.push(view.el, memoFoot(record));
       } else if (!record.draft) {
@@ -374,7 +376,8 @@
     }
     // 넘어가는 중에 다시 닿으면 그 움직임을 바로 끝내고 새로 민다 (빠르게 여러 번 넘길 때 손가락을 놓치지 않는다)
     if (swipe.state === 'settling' && e.touches.length === 1) swipe.finish();
-    if (e.touches.length !== 1 || swipe.state !== 'idle' || !memoWindow.hidden || memoWindow.contains(e.target) || hasSelection()) {
+    // 메모 창이나 커밋 창(본문의 '올리기')이 떠 있으면 넘기지 않는다
+    if (e.touches.length !== 1 || swipe.state !== 'idle' || !memoWindow.hidden || memoWindow.contains(e.target) || document.querySelector('dialog[open]') || hasSelection()) {
       trace('start-skip', e.touches.length, swipe.state, memoWindow.hidden, hasSelection());
       endTracking();
       return;
@@ -483,7 +486,6 @@
 
   // ---------- 학습 기록: 이해도 · 내 메모 ----------
   const studySection = document.getElementById('study');
-  const memoSection = document.getElementById('memo');
   const statusLevel = document.getElementById('status-level');
   const statusMemo = document.getElementById('status-memo');
   const levelOptions = [...document.querySelectorAll('#level-control .level-option')];
@@ -513,6 +515,7 @@
     badge.textContent = LEVEL_LABELS[level];
     badge.hidden = level === 'new';
     memo.hidden = !record?.memo && !record?.draft;
+    memo.title = record?.draft ? '초안 이어 쓰기' : '내 메모 보기';
     root.querySelector('.doc-status').hidden = !record || (badge.hidden && memo.hidden);
   }
 
@@ -588,6 +591,7 @@
   // 바꾸고 알린다. 쓰기 시작했으면 그대로 두고, 저장할 때 새로 읽어 합친다 (웹 renderRecords와 같다)
   function adoptRecords() {
     editor.setHasMemo(Boolean(memoText()));
+    editor.refreshChanges(); // 변경 사항('+3 −1')이 견주는 저장된 메모를 새 기록으로
     if (hasUnsaved() || conflict || saving || draftSaving) return;
     const previous = session;
     const next = sessionFromRecords();
@@ -618,9 +622,12 @@
     studySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
+  // '내 메모': 본문 끝의 메모 자리로 내려가지 않고 메모 창을 바로 연다 (웹 PR #35의 openMemoFor).
+  // 초안이 있으면 이어 쓰러 온 것이니 편집기(작성)로, 메모만 있으면 먼저 메모 보기로 연다 (웹은 옆 패널의 메모 보기)
   statusMemo.addEventListener('click', (e) => {
     e.preventDefault();
-    memoSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (draftOf()) openEditor();
+    else openMemoView();
   });
 
   document.getElementById('memo-repo-pick').addEventListener('click', () => tell('pickRepo'));
@@ -740,15 +747,29 @@
     const nodes = [];
     if (draft) nodes.push(draftNotice(draft));
     if (memo) {
-      view = UI.createMemoView(memo, { id: question.id });
+      view = MemoView.createMemoView(memo, { id: question.id });
       if (fresh) view.el.classList.add('is-fresh');
       nodes.push(view.el, memoFoot());
     } else if (!draft) {
       nodes.push(emptyMemo());
     }
+    // 다시 그리면 메모 자리에서 누른 버튼(예: '올리기')이 사라져 포커스가 문서 처음으로 튕긴다. 무엇에 있었는지 적어 두고 아래에서 되살린다 (웹과 같다)
+    const focusedAction = memoBody.contains(document.activeElement) ? document.activeElement.dataset.action || '' : null;
     memoBody.replaceChildren(...nodes);
     // 초안이 있으면 초안 알림의 '이어 쓰기'로 연다 (같은 버튼을 두 번 두지 않는다)
     memoEdit.hidden = !memo || Boolean(draft);
+    renderMemoView();
+    // 새로 그린 같은 버튼으로, 그 버튼이 없어졌으면(올리기에 성공했으면, 초안이 사라졌으면) 메모 창을 여는 버튼으로 옮긴다
+    if (focusedAction === null) return;
+    const same = focusedAction ? memoBody.querySelector(`[data-action="${focusedAction}"]`) : null;
+    if (same) same.focus({ preventScroll: true });
+    else focusMemoEntry();
+  }
+
+  // 메모 자리에서 메모 창을 여는 버튼에 포커스를 둔다: '편집', 초안이 있으면 '이어 쓰기', 메모가 없으면 빈 메모 칸 (웹 focusMemoEntry)
+  function focusMemoEntry() {
+    const target = memoEdit.hidden ? memoBody.querySelector('[data-action="draft-resume"], [data-action="memo-write"]') : memoEdit;
+    target?.focus({ preventScroll: true });
   }
 
   // 다른 질문으로 넘어가거나 로그아웃하면 메모 창을 닫는다 (앱이 먼저 떠나도 되는지 묻는다: requestLeave)
@@ -761,6 +782,8 @@
     saving = false;
     view?.destroy();
     view = null;
+    memoView = null;
+    editorFromView = false;
     memoBody.replaceChildren();
     if (!memoWindow.hidden) hideWindow({ instant: true });
   }
@@ -770,6 +793,8 @@
   // 저장은 초안을 메모로 만들어 커밋한다. 초안은 계정에 두어 PC에서도 이어 쓴다. 저절로 저장하지 않는다 (웹과 같다).
 
   let editor = null;
+  let memoView = null; // 메모 창의 메모 보기 (createMemoPanel). 편집기와 같은 창 자리를 쓴다
+  let editorFromView = false; // 지금 편집기를 메모 보기의 '편집'으로 열었는지 (닫으면 메모 보기로 돌아간다)
   let session = null; // { base: 이 글을 쓰기 시작할 때의 메모, draftAt: 이어 쓰는 초안의 저장 시각(없으면 0), saved: 마지막으로 저장한 글 }
   let conflict = null;
   let menu = null;
@@ -793,7 +818,6 @@
   function blockTooLong(text) {
     if (text.length <= Core.MEMO_MAX) return false;
     toast(`${Core.MEMO_MAX.toLocaleString()}자를 넘었어요(${text.length.toLocaleString()}자). 줄인 뒤 저장해 주세요.`);
-    editor.focus({ keepSelection: true });
     return true;
   }
 
@@ -819,14 +843,21 @@
   const BACK_ICON = ICON('<path d="M19 12H5"></path><path d="m12 19-7-7 7-7"></path>');
   const MORE_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="10.5" y="3.5" width="3" height="3" rx="0.6"></rect><rect x="10.5" y="10.5" width="3" height="3" rx="0.6"></rect><rect x="10.5" y="17.5" width="3" height="3" rx="0.6"></rect></svg>';
 
-  // 편집기(memo-ui.js)의 부품을 그대로 쓰고 자리만 옮긴다: 위 막대에 닫기·보기 전환·저장·더보기, 지면에 질문 제목과 글, 아래 막대에 서식
-  function openEditor() {
+  // 편집기(memo-ui.js)의 부품을 그대로 쓰고 자리만 옮긴다: 위 막대에 닫기·보기 전환·변경 사항·저장·더보기, 지면에 질문 제목과 글,
+  // 아래 막대에 서식. 웹 편집기의 머리(제목, ✕)는 위 막대와 지면의 제목이 맡으므로 뗀다.
+  // 늘 작성으로 열고 자판은 띄우지 않는다 (글 칸을 누르면 뜬다). 메모 보기의 '편집'으로 열었으면 같은 창이 편집기로 바뀐다
+  function openEditor({ fromView = false } = {}) {
     if (editor) return;
+    // 메모 보기에서 '편집'을 눌렀으면 닫을 때 메모 보기로 돌아간다 (웹 editorFromPanel)
+    editorFromView = fromView && Boolean(memoView);
+    memoView = null;
     session = sessionFromRecords();
+    commitDraft = {}; // 커밋 메시지는 메모 창을 열 때마다 기본 메시지에서 시작한다
     editor = UI.createMemoEditor({
       text: session.saved,
       hasMemo: Boolean(memoText()),
-      commitNote: study?.canCommit ? `저장하면 ${study.repo}의 ${question.id}.md로 커밋돼요` : '',
+      getMemo: memoText, // 변경 사항('+3 −1')은 저장한 메모와 견준다. 그사이 기록이 바뀌어도 따라간다
+      commitNote: study?.canCommit ? `저장하면 커밋 메시지를 정해 ${study.repo}의 ${question.id}.md로 커밋해요` : '',
       ariaLabel: `${question.id.toUpperCase()} 메모`,
       onInput: () => {
         renderDraftState();
@@ -839,7 +870,9 @@
     });
     const el = editor.el;
     const $ = (selector) => el.querySelector(selector);
+    const input = $('.memo-input'); // 아래에서 지면으로 옮기기 전에 잡아 둔다
     el.classList.add('is-window');
+    $('.memo-editor-head').remove();
 
     const bar = make('header', 'win-bar');
     const back = make('button', 'win-icon');
@@ -847,6 +880,7 @@
     back.setAttribute('aria-label', '닫기');
     back.innerHTML = BACK_ICON;
     back.addEventListener('click', windowBack);
+    // 변경 사항 · 저장 · 더보기: 변경 사항('+3 −1')은 바뀐 줄이 있을 때만 보인다 (웹처럼 저장 바로 옆)
     const buttons = $('.memo-editor-buttons');
     const more = $('[data-action="more"]');
     more.className = 'win-icon';
@@ -862,7 +896,14 @@
     paper.append(head, $('.memo-panes'), tail);
     // 글 칸 아래 빈 곳을 눌러도 이어 쓴다
     paper.addEventListener('click', (e) => {
-      if (e.target === paper && el.dataset.mode !== 'preview') editor.focus();
+      if (e.target === paper && el.dataset.mode === 'write') editor.focus();
+    });
+    // 편집기는 '작성'으로 바꾸거나 변경 사항을 끄면 바로 이어 쓰도록 글 칸에 초점을 준다 (웹). 휴대폰에서는 자판이 바로 올라와
+    // 지면 절반을 가리므로, 누르기 전에 글 칸에서 쓰던 중이 아니었으면 같은 클릭 안에서 초점을 거둔다 (자판은 뜨지 않는다)
+    let wasTyping = false;
+    el.addEventListener('pointerdown', () => (wasTyping = document.activeElement === input), true);
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('.memo-mode, .memo-changes-btn') && !wasTyping && document.activeElement === input) input.blur();
     });
 
     // 서식 버튼이나 더보기를 눌러도 글 칸의 초점(자판)이 풀리지 않게 한다
@@ -872,12 +913,8 @@
     el.prepend(bar, paper);
     el.append(tools);
 
-    memoWindow.replaceChildren(el);
-    showWindow();
-    editor.mount();
-    // 늘 작성으로 연다 (미리보기는 위 막대에서 바꾼다)
-    $('.memo-mode[data-mode="write"]').click();
-    editor.focus();
+    putWindow(el);
+    editor.mount(); // 편집기는 늘 작성으로 연다 (웹 PR #35부터 웹도 마지막에 고른 보기를 기억하지 않는다)
     renderDraftState();
     renderSaveButton();
     // 앱은 기록을 열 때 1분이 지났을 때만 다시 읽어, 다른 기기에서 방금 저장한 초안이나 메모가 아직 없을 수 있다.
@@ -919,6 +956,15 @@
     memoWindow.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100 }).finished.then(done, done);
   }
 
+  // 메모 창에 화면(메모 보기, 편집기)을 놓는다. 이미 떠 있으면 내용만 바꾼다 (보기 ↔ 편집은 창이 움직이지 않는다. 웹의 패널과 같다)
+  function putWindow(el) {
+    const shown = document.documentElement.classList.contains('is-writing'); // 닫히는 중이면 빠졌다 (hideWindow)
+    memoWindow.replaceChildren(el);
+    if (!shown) showWindow();
+  }
+
+  // 편집기를 닫는다. 메모 보기의 '편집'으로 열었으면 저장했든 아니든(←, 뒤로 가기, 초안을 지웠을 때) 메모 보기로 돌아가고 ('편집'의 짝),
+  // 아니면 메모 창을 닫고 본문의 메모 자리를 새로 그린다 (fresh: 방금 저장한 메모를 잠깐 밝힌다). 메모가 없어졌으면 늘 창을 닫는다
   function closeEditor({ fresh = false } = {}) {
     closeMenu();
     conflict = null;
@@ -926,10 +972,79 @@
     editor = null;
     session = null;
     saving = false;
+    commitDraft = {};
     document.activeElement?.blur();
-    hideWindow();
-    renderMemo({ fresh });
+    const backToView = editorFromView && Boolean(memoText());
+    editorFromView = false;
+    if (backToView) setMemoView(); // 그 글과 꼬리는 아래 renderMemo가 채운다
+    else hideWindow();
+    renderMemo({ fresh: fresh && !backToView });
     renderStatus();
+  }
+
+  // ---------- 메모 보기 ----------
+  // 메모만 있을 때 '내 메모'로 열면, 메모 창에 먼저 마크다운으로 그린 메모를 보인다 (웹 PR #35의 패널 메모 보기, createMemoPanel).
+  // 위 막대에 닫기와 '편집', 지면에 질문 제목과 메모 전체(접지 않는다), 아래에 저장 시각과 GitHub 상태('올리기').
+  // '편집'을 누르면 같은 창이 편집기(작성)로 바뀐다. 웹 메모 보기의 머리(제목, 편집, ✕)는 위 막대와 지면의 제목이 맡으므로 뗀다
+
+  // 메모 보기를 연다. 메모가 없으면 편집기를 연다 (웹 openMemo)
+  function openMemoView() {
+    if (editor) return;
+    if (!memoText()) {
+      openEditor();
+      return;
+    }
+    if (!memoView) setMemoView();
+    renderMemoView();
+  }
+
+  // 메모 창에 메모 보기를 둔다 (이미 떠 있으면 편집기 자리에). 글과 꼬리는 renderMemoView가 채운다
+  function setMemoView() {
+    memoView = UI.createMemoPanel({
+      title: '내 메모',
+      subtitle: question.id.toUpperCase(),
+      onEdit: () => openEditor({ fromView: true }),
+      onClose: closeMemoView,
+    });
+    const el = memoView.el;
+    const $ = (selector) => el.querySelector(selector);
+    el.classList.add('is-window');
+
+    const bar = make('header', 'win-bar');
+    const back = make('button', 'win-icon');
+    back.type = 'button';
+    back.setAttribute('aria-label', '닫기');
+    back.innerHTML = BACK_ICON;
+    back.addEventListener('click', closeMemoView);
+    bar.append(back, $('[data-action="panel-edit"]')); // 편집기의 저장 자리 (막대의 오른쪽 끝)
+
+    const paper = make('div', 'win-paper');
+    const head = make('div', 'win-head');
+    head.append(make('div', 'doc-meta', meta.textContent), make('h2', 'win-title', title.textContent));
+    paper.append(head, $('.memo-panel-content'), $('.memo-panel-foot'));
+    el.replaceChildren(bar, paper);
+    // 꼬리의 '올리기' (본문의 메모 자리와 같은 꼬리를 쓴다: memoFoot)
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-action="memo-recommit"]')) recommit();
+    });
+    putWindow(el);
+  }
+
+  // 지금 기록으로 메모 보기를 다시 그린다 (renderMemo가 부른다). 다른 곳에서 메모를 지웠으면 닫는다 (웹 renderMemoPanel)
+  function renderMemoView() {
+    if (!memoView) return;
+    const memo = memoText();
+    if (!memo) closeMemoView();
+    else memoView.update({ text: memo, footNode: memoFoot() });
+  }
+
+  // ←, 뒤로 가기, 다른 곳에서 메모를 지웠을 때 메모 보기를 닫는다
+  function closeMemoView() {
+    if (!memoView) return;
+    const hadFocus = memoWindow.contains(document.activeElement);
+    memoView = null;
+    hideWindow();
+    if (hadFocus) focusMemoEntry();
   }
 
   // 저장 직전에 이 초안과 메모를 새로 읽어, 메모 창을 연 뒤 다른 곳(PC 등)에서 바뀌었는지 본다 (웹 catchUp과 같다).
@@ -959,10 +1074,7 @@
         no: '계속 쓰기',
         tone: 'primary',
       });
-      if (!again || !editor) {
-        editor?.focus({ keepSelection: true });
-        return false;
-      }
+      if (!again || !editor) return false;
       session = { ...session, draftAt: 0, saved: memoText() };
       return true;
     }
@@ -982,7 +1094,6 @@
       editor.setText(result.text);
       renderDraftState();
       renderSaveButton();
-      editor.focus({ keepSelection: true });
       toast(`다른 곳에서 고친 내용을 합쳤어요. 확인한 뒤 다시 저장해 주세요.${overLimitNote(result.text)}`);
       return false;
     }
@@ -1008,7 +1119,6 @@
         editor.setText(text);
         renderDraftState();
         renderSaveButton();
-        editor.focus();
         toast(`고른 글을 합쳐 편집기에 넣었어요. 다듬은 뒤 다시 저장해 주세요.${overLimitNote(text)}`);
       },
       onCancel() {
@@ -1016,7 +1126,6 @@
         session = previous;
         renderDraftState();
         renderSaveButton();
-        editor?.focus({ keepSelection: true });
       },
     });
     el.classList.add('is-resolving');
@@ -1066,9 +1175,8 @@
     return draftSaving;
   }
 
-  // 저장: 초안을 메모로 만들고 GitHub에 커밋한다 (초안은 지워진다).
-  // shortcut: 자판의 Ctrl+Enter로 저장했는지 (저장 버튼이면 false)
-  async function save({ shortcut = false } = {}) {
+  // 저장: 초안을 메모로 만들고 GitHub에 커밋한다 (초안은 지워진다). 저장 버튼과 자판의 Ctrl+Enter가 같다
+  async function save() {
     if (draftSaving) await draftSaving; // 방금 누른 초안 저장이 끝난 뒤에 저장한다
     if (!editor || saving || conflict) return;
     closeMenu();
@@ -1088,8 +1196,13 @@
       return;
     }
     if (blockTooLong(text)) return;
-    // Ctrl+Enter는 쓰다가 잘못 누르기 쉬우므로 GitHub에 커밋할 때는 한 번 더 묻는다 (저장 버튼은 일부러 누르는 것이라 묻지 않는다)
-    if (shortcut && study?.canCommit && !(await confirmCommit())) return;
+    // GitHub에 커밋하면 먼저 커밋 창에서 커밋 메시지를 정하고 바뀐 줄을 확인한다 (웹 PR #34). 커밋은 저장소 기록에 남아 되돌리기 어렵다.
+    // 저장소를 고르지 않았거나 초안만 지우는 저장은 묻지 않고 바로 저장한다
+    let message = null;
+    if (willCommit(text)) {
+      message = await askCommitMessage(text);
+      if (!message) return;
+    }
     saving = true;
     editor.setBusy(true);
     const ok = await catchUp(text, { publish: true });
@@ -1101,30 +1214,101 @@
     }
     const id = question.id;
     // 초안을 메모로 저장했으니 초안은 지운다 (다른 곳의 초안을 합쳤다면 그 초안도)
-    take(await call('saveMemo', { id, text: editorText(), dropDraft: hasDraft() }), id);
+    const result = take(await call('saveMemo', { id, text: editorText(), dropDraft: hasDraft(), message }), id);
+    // GitHub에 올리지 못했으면 쓴 커밋 메시지를 '올리기'에서 다시 채운다
+    if (message && result.committed === false) unsentCommit = { id, ...message };
+    else if (result.committed) unsentCommit = null;
     saving = false;
     if (id === question.id) closeEditor({ fresh: true });
   }
 
-  async function confirmCommit() {
-    const yes = await confirmDialog({
-      title: 'GitHub에 커밋할까요?',
-      body: `${study.repo}의 ${question.id}.md로 커밋하고 메모 창을 닫아요. 메모는 그대로 두고 초안으로만 저장하려면 ${UI.MOD}+S를 누르세요.`,
-      yes: '커밋',
-      no: '계속 쓰기',
-      tone: 'primary',
-    });
-    if (!yes) {
-      editor?.focus({ keepSelection: true });
-      return false;
+  // ---------- 커밋 창 (웹 openCommitDialog를 본문 화면에 띄운다) ----------
+  // 메모 창에서 쓰던 커밋 메시지 (메모 창을 닫을 때까지 기억해, 계속 쓰기나 합치기로 돌아왔다가 다시 저장하면 채운다)
+  let commitDraft = {};
+  // GitHub에 올리지 못한 커밋의 메시지 { id, summary, description } ('올리기'에서 다시 채운다. 질문 화면을 닫으면 잊는다)
+  let unsentCommit = null;
+  let dialogsOpen = 0;
+  // 지금 하고 있는 '올리기' (하나씩만 한다). 질문 화면을 닫으면 잊는다 (resetDoc): 닫으면 앱에 부탁한 답이 오지 않아
+  // 그 '올리기'는 끝나지 않으므로, 잊지 않으면 다음에 여는 질문 화면에서 '올리기'를 눌러도 아무 일이 없다
+  let recommitting = null;
+
+  // 커밋 창을 띄우는 동안 앱에 알린다: 뒤로 가기는 커밋 창을 닫고(memoBack), 본문 화면 밖(위 막대 등)도 어둡게 덮는다.
+  // 휴대폰에서는 창을 열 때 자판을 띄우지 않는다: 대개 기본 메시지 그대로 커밋하고, 자판이 화면 절반을 가리면 바뀐 줄과
+  // 버튼이 밀려 보이지 않는다. 고치려면 칸을 누른다 (웹은 첫 줄을 골라 두어 바로 덮어쓰게 한다)
+  async function commitDialog(options) {
+    if (!dialogsOpen++) tell('modal', { open: true });
+    const pending = UI.openCommitDialog(options);
+    document.activeElement?.blur();
+    try {
+      return await pending;
+    } finally {
+      if (!--dialogsOpen) tell('modal', { open: false });
     }
-    return Boolean(editor);
+  }
+
+  // 커밋 창의 기본 첫 줄은 저장소에 {id}.md가 있으면 '메모 수정', 없으면 '메모 추가'다 (커밋할 때도 같은 기준으로 정한다).
+  // 메모가 없으면 파일도 없고, GitHub에 올린 메모면 파일이 있다. 올리지 못한 메모는 기록만으로 알 수 없어 저장소에 묻는다
+  // (첫 커밋부터 실패했으면 파일이 없다). 물을 수 없으면(연결 안 됨, 1.5초 안에 답이 없음) 메모가 있는지로 짐작한다 (웹과 같다)
+  async function memoFileKnown(id, memo) {
+    if (!memo) return false;
+    if (!study?.uncommitted) return true;
+    const answer = await call('memoFileExists', { id });
+    return typeof answer?.exists === 'boolean' ? answer.exists : true;
+  }
+
+  // 저장할 때 커밋 창을 연다. '커밋'을 누르면 { summary, description }, 돌아가면 null (메모 창의 쓰던 자리로 돌아간다)
+  async function askCommitMessage(text) {
+    const id = question.id;
+    const memo = memoText();
+    let exists = Boolean(memo);
+    if (memo && study?.uncommitted) {
+      // 저장소에 묻는 동안(길어야 1.5초) 글이 바뀌지 않게 잠근다. 커밋 창이 보여 주는 바뀐 줄이 저장할 글과 같아야 한다
+      saving = true;
+      editor.setBusy(true);
+      exists = await memoFileKnown(id, memo);
+      saving = false;
+      if (!editor || id !== question.id) return null;
+      editor.setBusy(false);
+      renderSaveButton();
+    }
+    const result = await commitDialog({
+      title: '변경 사항 커밋',
+      target: `${study.repo} · ${id}.md`,
+      defaultSummary: Core.defaultCommitSummary(id, question.title, exists),
+      summary: commitDraft.summary,
+      description: commitDraft.description,
+      before: memo,
+      after: text,
+      // 바뀐 줄 없이 커밋하는 때: 저장은 했지만 GitHub에 올리지 못한 메모를 그대로 올린다
+      note: text === memo ? '저장한 메모와 같아요. 아직 GitHub에 올리지 않은 메모를 올려요.' : '',
+      cancelLabel: '계속 쓰기',
+    });
+    if (!editor || id !== question.id) return null;
+    commitDraft = { summary: result.summary, description: result.description };
+    if (!result.confirmed) return null;
+    // 창을 연 사이 메모 창의 글이 바뀌었으면(다른 곳에서 바뀐 기록을 새로 읽어, 고치지 않던 글을 바꾼 때) 확인한 바뀐 줄과
+    // 다른 글을 커밋하게 되므로 저장하지 않는다. 쓴 커밋 메시지는 남아 다시 저장하면 채워진다
+    if (editorText() !== text) {
+      toast('커밋 창을 연 사이 메모 창의 글이 바뀌었어요. 확인한 뒤 다시 저장해 주세요.');
+      return null;
+    }
+    return commitDraft;
+  }
+
+  // 떠 있는 커밋 창을 닫는다 (뒤로 가기, 다른 질문으로 넘어갈 때). 닫으면 '커밋'을 누르지 않은 것으로 끝난다. 닫았으면 true
+  function closeDialogs() {
+    const open = [...document.querySelectorAll('dialog[open]')];
+    for (const dialog of open) dialog.close();
+    return open.length > 0;
   }
 
   // 메모 창을 닫아도 되는지 묻고 닫는다 (←, 뒤로 가기, 앱이 다른 화면을 열려 할 때).
   // 저장하지 않은 변경이 있으면 초안으로 저장할지, 버릴지 묻는다 (브라우저의 페이지 이탈 경고와 같다). 닫았으면 true
   async function leaveWindow() {
-    if (!editor) return true;
+    if (!editor) {
+      closeMemoView(); // 메모 보기는 물을 것이 없다
+      return true;
+    }
     if (saving) return false;
     closeMenu();
     if (conflict) conflict.el.querySelector('[data-action="conflict-cancel"]').click(); // 고르던 것은 버리고 합치기 전의 글로 묻는다
@@ -1156,23 +1340,31 @@
 
   async function requestClose() {
     if (!editor || saving) return;
-    if (!(await leaveWindow())) editor?.focus({ keepSelection: true });
+    await leaveWindow();
   }
 
-  // ←와 뒤로 가기: 펼친 목록을 닫고, 겹친 곳을 고르던 중이면 고르기를 그만두고, 아니면 메모 창을 닫는다
+  // ←와 뒤로 가기: 펼친 목록을 닫고, 겹친 곳을 고르던 중이면 고르기를 그만두고, 아니면 편집기를 닫는다 (메모 보기에서 열었으면 메모 보기로).
+  // 메모 보기면 메모 창을 닫는다
   function windowBack() {
-    if (!editor) return;
+    if (!editor) {
+      closeMemoView();
+      return;
+    }
     if (menu) closeMenu();
     else if (conflict) conflict.el.querySelector('[data-action="conflict-cancel"]').click();
     else requestClose();
   }
 
-  window.memoBack = windowBack;
+  // 앱의 뒤로 가기: 커밋 창이 떠 있으면 커밋 창부터 닫는다 (본문의 '올리기'에서 연 창이면 메모 창은 닫혀 있다)
+  window.memoBack = () => {
+    if (!closeDialogs()) windowBack();
+  };
 
-  // 앱이 질문 화면을 떠나려 할 때 (알림으로 다른 질문 열기 등) 메모 창부터 닫아도 되는지 묻는다. 답은 leave로 알린다
+  // 앱이 질문 화면을 떠나려 할 때 (알림으로 다른 질문 열기 등) 메모 창부터 닫아도 되는지 묻는다. 답은 leave로 알린다.
+  // 떠 있는 커밋 창은 닫는다 (커밋하지 않은 것으로 끝나고, 저장하지 않은 변경이 있으면 아래에서 묻는다)
   window.requestLeave = async function (seq) {
+    closeDialogs();
     const left = await leaveWindow();
-    if (!left) editor?.focus({ keepSelection: true });
     tell('leave', { seq, left });
   };
 
@@ -1186,10 +1378,7 @@
       yes: '삭제',
       no: '취소',
     });
-    if (!yes) {
-      editor?.focus({ keepSelection: true });
-      return;
-    }
+    if (!yes) return;
     const id = question.id;
     saving = true;
     editor?.setBusy(true);
@@ -1216,10 +1405,7 @@
       yes: '삭제',
       no: '취소',
     });
-    if (!yes) {
-      editor?.focus({ keepSelection: true });
-      return;
-    }
+    if (!yes) return;
     const id = question.id;
     saving = true;
     editor?.setBusy(true);
@@ -1228,13 +1414,47 @@
     if (id === question.id) closeEditor();
   }
 
-  // GitHub 커밋만 실패했던 메모를 다시 올린다. 메모만 올리고, 쓰던 초안은 그대로 둔다 (dropDraft를 주지 않는다)
+  // GitHub 커밋만 실패했던 메모를 다시 올린다. 메모만 올리고, 쓰던 초안은 그대로 둔다 (dropDraft를 주지 않는다).
+  // 올리기 전에 커밋 창에서 커밋 메시지를 정한다 (지난번에 올리지 못한 메시지가 있으면 채운다)
   async function recommit() {
-    const memo = memoText();
-    if (!memo) return;
+    if (recommitting) return;
     const id = question.id;
-    take(await call('saveMemo', { id, text: memo }), id);
-    if (id === question.id && !editor) renderMemo();
+    const memo = memoText();
+    if (!willCommit(memo)) return;
+    const run = {};
+    recommitting = run;
+    try {
+      const kept = unsentCommit?.id === id ? unsentCommit : {};
+      const exists = await memoFileKnown(id, memo);
+      if (id !== question.id) return;
+      const answer = await commitDialog({
+        title: 'GitHub에 올리기',
+        target: `${study.repo} · ${id}.md`,
+        defaultSummary: Core.defaultCommitSummary(id, question.title, exists),
+        summary: kept.summary,
+        description: kept.description,
+        note: '저장한 메모를 그대로 올려요.',
+      });
+      if (id !== question.id) return;
+      unsentCommit = { id, summary: answer.summary, description: answer.description };
+      if (!answer.confirmed) return;
+      // 창이 떠 있는 동안 앱이 기록을 새로 읽었을 수 있다. 그사이 다른 곳에서 메모를 고쳤는데 창을 열 때의 메모를 올리면
+      // 새 메모를 옛 메모로 덮어쓰게 되므로, 지금 기록의 메모가 창을 열 때와 같고 아직 올릴 메모일 때만 올린다
+      const latest = memoText();
+      if (latest !== memo || !willCommit(latest)) {
+        if (latest !== memo) toast('커밋 창을 연 사이 다른 곳에서 메모가 바뀌어 올리지 않았어요. 바뀐 메모를 확인해 주세요.');
+        else if (!study?.uncommitted) toast('그사이 다른 곳에서 이 메모를 GitHub에 올렸어요.');
+        if (!editor) renderMemo();
+        return;
+      }
+      const message = { summary: answer.summary, description: answer.description };
+      const result = take(await call('saveMemo', { id, text: memo, message }), id);
+      if (result.committed) unsentCommit = null;
+      if (id === question.id && !editor) renderMemo();
+    } finally {
+      // 질문 화면을 닫았다 다시 열어 새로 시작한 '올리기'가 있으면 그것을 지우지 않는다
+      if (recommitting === run) recommitting = null;
+    }
   }
 
   // ---------- 메모 창의 더보기 ----------
@@ -1302,7 +1522,7 @@
     }
   });
 
-  memoEdit.addEventListener('click', openEditor);
+  memoEdit.addEventListener('click', () => openEditor());
 
   // ---------- 질문 화면을 닫을 때 ----------
   // 앱은 이 문서 하나를 두고 질문 화면을 열 때마다 빌려 쓴다 (예전에는 열 때마다 새로 만들었다).
@@ -1313,6 +1533,7 @@
     readyTold = false;
     resetMemo();
     draftSaving = null;
+    recommitting = null; // 하던 '올리기'도 답이 오지 않아 끝나지 않는다. 다음 화면에서 다시 올릴 수 있게 잊는다
     if (oldDrafts === 'moving') oldDrafts = 'unchecked'; // 기다리던 답이 오지 않으니 다음에 다시 한다
     waiting.clear();
     // 넘기기
@@ -1346,6 +1567,8 @@
     renderStatus();
     renderLevel();
     getSelection()?.removeAllRanges();
+    closeDialogs();
+    unsentCommit = null;
     document.activeElement?.blur?.();
     window.scrollTo(0, 0);
   }

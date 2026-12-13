@@ -22,14 +22,37 @@ object GitHubApi {
 
     data class Repo(val id: Long, val fullName: String, val description: String)
 
-    /** 메모를 {id}.md로 커밋한다. 새 파일이면 "메모 추가", 있던 파일이면 "메모 수정" */
-    suspend fun commitMemo(repo: String, id: String, text: String, title: String) {
+    /**
+     * 커밋 창에서 정한 커밋 메시지 (웹 openCommitDialog의 { summary, description }).
+     * summary를 비워 두면(기본 첫 줄을 그대로 두었을 때도 비어 온다) 커밋하는 순간 저장소에 파일이 있는지 보고 기본 첫 줄을 쓴다
+     */
+    data class CommitMessage(val summary: String, val description: String)
+
+    /** 커밋 메시지의 기본 첫 줄 (웹 defaultCommitSummary). exists: 저장소에 {id}.md가 이미 있는지 (있으면 수정, 없으면 추가) */
+    fun defaultCommitSummary(id: String, title: String, exists: Boolean): String =
+        "${if (exists) "메모 수정" else "메모 추가"}: ${id.uppercase()} $title".trim()
+
+    /**
+     * 커밋할 메시지 (웹 commitMessageText). 첫 줄을 비워 두면 fallback(기본 첫 줄)을 쓰고,
+     * 자세한 설명이 있으면 git처럼 첫 줄과 설명 사이에 빈 줄을 둔다
+     */
+    internal fun commitMessageText(message: CommitMessage?, fallback: String): String {
+        val summary = message?.summary?.trim().orEmpty().ifEmpty { fallback }
+        val description = message?.description?.trim().orEmpty()
+        return if (description.isEmpty()) summary else "$summary\n\n$description"
+    }
+
+    /**
+     * 메모를 {id}.md로 커밋한다. message는 커밋 창에서 정한 커밋 메시지이고,
+     * 없거나 첫 줄이 비었으면 새 파일이면 "메모 추가", 있던 파일이면 "메모 수정"으로 시작하는 기본 메시지를 쓴다
+     */
+    suspend fun commitMemo(repo: String, id: String, text: String, title: String, message: CommitMessage? = null) {
         val path = "/repos/$repo/contents/$id.md"
         for (attempt in 0..1) {
             val sha = fileSha(path)
             try {
                 val body = JSONObject()
-                    .put("message", "${if (sha != null) "메모 수정" else "메모 추가"}: ${id.uppercase()} $title".trim())
+                    .put("message", commitMessageText(message, defaultCommitSummary(id, title, sha != null)))
                     .put("content", base64("$text\n"))
                 if (sha != null) body.put("sha", sha)
                 call("PUT", path, body)
@@ -78,6 +101,9 @@ object GitHubApi {
         }
         return repos
     }
+
+    /** 저장소에 메모 파일 {id}.md가 있는지 (커밋 창의 기본 첫 줄을 '메모 추가'·'메모 수정' 중에 고를 때 쓴다) */
+    suspend fun memoFileExists(repo: String, id: String): Boolean = fileSha("/repos/$repo/contents/$id.md") != null
 
     /** 파일의 sha. 파일이 없으면(또는 빈 저장소면) null */
     private suspend fun fileSha(path: String): String? = try {

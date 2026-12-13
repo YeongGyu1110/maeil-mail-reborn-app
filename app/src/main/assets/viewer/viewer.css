@@ -409,7 +409,7 @@ body {
 .memo-body > .memo-view.is-collapsed { cursor: pointer; }
 .memo-empty:active { background: var(--bg-subtle); }
 
-/* ---------- 메모 창: 메모를 고칠 때 본문 위에 겹쳐 여는 한 화면 (viewer.js openEditor) ----------
+/* ---------- 메모 창: 메모를 보고 고칠 때 본문 위에 겹쳐 여는 한 화면 (viewer.js setMemoView, openEditor) ----------
    Gmail의 답장 창처럼 질문 화면의 위아래 막대를 가리고(앱이 숨긴다) 화면 전체를 쓴다.
    위 막대에 닫기·보기 전환·저장·더보기, 지면에 질문 제목과 글, 아래 막대에 서식. 막대는 캔버스, 글은 지면, 구분은 선이다.
    편집기(memo-ui.js)의 부품을 그대로 쓰고 자리만 옮기므로, 편집기 모양(memo.css)을 이기도록 #memo-window로 시작한다 */
@@ -479,13 +479,23 @@ html.is-writing, html.is-writing body { overflow: hidden; }
 
 #memo-window .memo-mode { font-weight: 500; color: var(--text-muted); }
 #memo-window .memo-mode[aria-pressed="true"] { font-weight: 700; color: var(--text-main); }
-#memo-window .memo-mode[data-mode="split"] { display: none; }
 #memo-window .memo-editor-buttons { gap: 0; }
 #memo-window [data-action="save"] { padding: 0 12px; font-weight: 700; color: var(--primary); }
 #memo-window [data-action="save"]:disabled { opacity: 1; color: var(--text-muted); }
 #memo-window .memo-mode:active,
 #memo-window [data-action="save"]:active:not(:disabled) { background: var(--bg-hover); }
-#memo-window [data-action="cancel"] { display: none; }
+
+/* 변경 사항: 저장한 메모와 견준 바뀐 줄 수('+3 −1'). 바뀐 줄이 있을 때만 저장 앞에 보이고, 누르면 지면이 바뀐 줄로 바뀐다.
+   위 막대에는 면을 깔지 않으므로, 변경 사항을 보는 동안에는 숫자 아래에 선을 긋는다 (그동안 작성·미리보기는 흐린 글자다) */
+#memo-window .memo-changes-btn { height: 48px; padding: 0 8px; gap: 5px; background: none; }
+#memo-window .memo-changes-btn:active { background: var(--bg-hover); }
+#memo-window .memo-changes-btn .memo-diff-stat { font-size: 13px; }
+#memo-window .memo-changes-btn[aria-pressed="true"] { background: none; }
+#memo-window .memo-changes-btn[aria-pressed="true"] .memo-diff-stat {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
 
 /* 지면: 질문 제목과 글. 글 칸에 테두리나 면을 두지 않고, 글 길이만큼 늘어나 지면째로 넘긴다 */
 .win-paper {
@@ -520,8 +530,10 @@ html.is-writing, html.is-writing body { overflow: hidden; }
   overflow-wrap: break-word;
 }
 
-#memo-window .memo-panes { display: flex; flex: 1 0 auto; }
-#memo-window .memo-pane-preview { flex: 1; min-width: 0; }
+#memo-window .memo-panes { display: flex; flex: 1 0 auto; padding: 0; }
+/* 미리보기·변경 사항도 칸 안에서 넘기지 않고 지면째로 넘긴다 (웹은 패널 높이에 맞춘 칸 안에서 넘긴다) */
+#memo-window .memo-pane-preview,
+#memo-window .memo-pane-changes { flex: 1; min-width: 0; height: auto; overflow: visible; }
 
 #memo-window .memo-input {
   flex: 1;
@@ -532,6 +544,7 @@ html.is-writing, html.is-writing body { overflow: hidden; }
 }
 
 #memo-window .memo-preview { min-height: 0; padding: 18px 20px; cursor: default; }
+#memo-window .memo-changes { padding: 16px 20px 18px; cursor: default; }
 
 /* 글 아래: 글자 수 · 초안 상태 · 경고 · 커밋 안내 */
 .win-tail {
@@ -548,13 +561,32 @@ html.is-writing, html.is-writing body { overflow: hidden; }
 #memo-window .win-tail > * { margin: 0; padding: 0; } /* 편집기의 꼬리 여백(memo.css)을 지운다 */
 .win-tail > :empty { display: none; }
 .win-tail > :not(:empty) ~ :not(:empty)::before { content: "·"; margin-right: 8px; }
-/* 자판 단축키 안내는 휴대폰에서 쓸 일이 드물어, 경고(비운 채 저장하면 지워요)만 보인다 */
-.win-tail .memo-hint:not(.is-warning) { display: none; }
 /* 커밋 안내는 길어서 늘 다음 줄에 둔다 (줄 첫머리에 구분점이 오지 않게) */
 .win-tail .memo-commit-note { flex-basis: 100%; }
 .win-tail .memo-commit-note::before { content: none !important; }
 
-/* 아래 막대: 서식 버튼만 (보기 전환은 위 막대로 옮겼다). 미리보기에서는 치워 지면을 넓힌다 */
+/* 메모 보기 (viewer.js setMemoView): 편집기와 같은 위 막대·지면을 쓴다. '편집'은 편집기의 저장 자리(막대 오른쪽 끝)에 같은 모양으로 둔다 */
+#memo-window .memo-panel { flex: 1; min-height: 0; height: auto; }
+#memo-window .memo-panel .win-paper { cursor: default; }
+
+#memo-window [data-action="panel-edit"] {
+  height: 48px;
+  margin-left: auto;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  background: none;
+  box-shadow: none;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+#memo-window [data-action="panel-edit"]:active { background: var(--bg-hover); }
+/* 메모는 편집기의 미리보기와 같은 자리에 그리고(보기 ↔ 편집을 오가도 글이 움직이지 않는다), 꼬리는 편집기의 글 아래 줄과 같다 */
+#memo-window .memo-panel-content { padding: 18px 20px; }
+#memo-window .memo-panel-foot { min-height: 0; padding: 6px 20px 14px; border: none; }
+
+/* 아래 막대: 서식 버튼만 (보기 전환은 위 막대로 옮겼다). 미리보기·변경 사항에서는 치워 지면을 넓힌다 */
 #memo-window .memo-toolbar {
   flex: none;
   flex-wrap: nowrap;
@@ -566,7 +598,7 @@ html.is-writing, html.is-writing body { overflow: hidden; }
   background: var(--bg-canvas);
 }
 
-#memo-window .memo-editor[data-mode="preview"] .memo-toolbar { display: none; }
+#memo-window .memo-editor:not([data-mode="write"]) .memo-toolbar { display: none; }
 #memo-window .memo-format { flex: 1; justify-content: space-between; margin: 0; }
 #memo-window .memo-format-btn { width: 38px; height: 44px; }
 #memo-window .memo-format-btn:active { background: var(--bg-hover); color: var(--text-main); }
@@ -585,7 +617,9 @@ html.is-writing, html.is-writing body { overflow: hidden; }
   flex: 1 1 0;
   flex-direction: column;
   min-height: 420px;
+  height: auto;
   margin: 16px 20px;
+  padding: 0;
   cursor: default;
 }
 
@@ -595,6 +629,43 @@ html.is-writing, html.is-writing body { overflow: hidden; }
 /* 더보기: ⋮ 아래로 펼치는 목록 (앱의 펼침 목록과 같은 모양). 목록 밖을 누르면 닫는다 */
 .win-shade { position: absolute; inset: 0; z-index: 19; }
 #memo-window .win-menu { top: 52px; right: 8px; bottom: auto; min-width: 236px; }
+
+/* ---------- 커밋 창 (memo-ui.js openCommitDialog): 웹 base.css의 확인 창(.confirm-dialog)과 같다 ----------
+   커밋 메시지 칸과 바뀐 줄은 memo.css가 꾸민다. 앱의 확인 창(Compose ConfirmDialog)과 모서리·여백·글자가 같다.
+   뒤 막(::backdrop)은 본문 화면 안만 덮으므로, 커밋 창이 떠 있는 동안 앱이 본문 밖(위 막대 등)을 같은 색으로 덮는다 (QuestionScreen DialogScrim) */
+.confirm-dialog {
+  width: min(400px, calc(100% - 32px));
+  padding: 24px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--bg-paper);
+  color: var(--text-sub);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.28);
+}
+
+.confirm-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+
+.confirm-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--text-main);
+}
+
+.confirm-dialog p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  word-break: keep-all;
+}
+
+.confirm-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 20px;
+}
 
 /* ---------- 본문 ---------- */
 .doc-content {

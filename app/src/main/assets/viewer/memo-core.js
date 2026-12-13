@@ -1,5 +1,7 @@
 // memo-ui.js가 쓰는 웹 memo-core.js의 일부를 앱 페이지에 맞게 옮겼다 (window.MemoCore).
-// 저장·커밋은 앱(Kotlin)이 하므로 여기에는 메모 그리기와 이 기기 저장소 읽고 쓰기만 둔다.
+// 저장·커밋은 앱(Kotlin)이 하므로 여기에는 메모 그리기와 이 기기 저장소 읽기·지우기(예전 앱이 보관한 초안 옮기기에 쓴다)만 둔다.
+// 웹 memo-ui.js가 memo-core.js에서 새로 가져오는 것이 생기면 여기에 옮기고 window.MemoCore에 넣는다
+// (tools/sync-web-memo.mjs가 빠진 이름이 있으면 옮기지 않고 알린다).
 (function () {
   const MEMO_MAX = 3000;
 
@@ -8,16 +10,6 @@
 
   function readStore(type, key) {
     try { return JSON.parse(window[type].getItem(key)); } catch { return null; }
-  }
-
-  // 저장 공간이 부족하거나 저장소를 쓸 수 없으면 false
-  function writeStore(type, key, value) {
-    try {
-      window[type].setItem(key, JSON.stringify(value));
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   function removeStore(type, key) {
@@ -60,5 +52,9 @@
     window.Prism?.highlightAllUnder?.(container);
   }
 
-  window.MemoCore = { MEMO_MAX, normalizeMemo, readStore, writeStore, removeStore, loadMarkdown, renderMarkdown };
+  // 커밋 메시지의 기본 첫 줄 (웹 defaultCommitSummary, 앱의 GitHubApi.defaultCommitSummary와 같다).
+  // exists: 저장소에 이미 {id}.md가 있는지 (있으면 수정, 없으면 추가). 커밋 창이 기본 첫 줄로 채운다
+  const defaultCommitSummary = (id, title, exists) => `${exists ? '메모 수정' : '메모 추가'}: ${id.toUpperCase()} ${title}`.trim();
+
+  window.MemoCore = { MEMO_MAX, normalizeMemo, readStore, removeStore, loadMarkdown, renderMarkdown, defaultCommitSummary };
 })();

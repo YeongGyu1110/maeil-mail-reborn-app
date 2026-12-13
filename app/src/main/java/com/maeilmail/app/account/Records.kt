@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -409,8 +410,15 @@ object Records {
      * dropDraft: 이 질문의 초안도 같은 쓰기로 지운다 (초안을 메모로 저장했거나, 메모와 함께 지울 때).
      *   이 기기의 기록에 초안이 없어도 지운다. 다른 곳에서 저장한 초안을 편집기에서 합쳤을 수 있기 때문이다 (없는 문서를 지워도 오류가 아니다).
      *   메모만 다시 올릴 때(GitHub 재커밋)는 주지 않는다. 쓰던 초안은 그대로 둔다.
+     * message: 커밋 창에서 정한 커밋 메시지 (웹 saveMemo의 commitMessage). 없으면 기본 메시지로 커밋한다. 메모를 지울 때는 쓰지 않는다.
      */
-    suspend fun saveMemo(id: String, raw: String, title: String, dropDraft: Boolean = false): MemoResult {
+    suspend fun saveMemo(
+        id: String,
+        raw: String,
+        title: String,
+        dropDraft: Boolean = false,
+        message: GitHubApi.CommitMessage? = null,
+    ): MemoResult {
         val text = normalizeMemo(raw)
         val item = _state.value.item(id)
         val changed = text != item.memo.orEmpty()
@@ -435,7 +443,7 @@ object Records {
             val git = async {
                 runCatching {
                     when {
-                        shouldCommit -> GitHubApi.commitMemo(repo!!, id, text, title).let { true }
+                        shouldCommit -> GitHubApi.commitMemo(repo!!, id, text, title, message).let { true }
                         shouldRemoveFile -> GitHubApi.deleteMemoFile(repo!!, id, title)
                         else -> null
                     }
@@ -470,6 +478,18 @@ object Records {
             changed = changed,
             committed = if (shouldCommit || shouldRemoveFile) github.isSuccess else null,
         )
+    }
+
+    /**
+     * 메모 저장소에 {id}.md가 있는지 (웹 memoFileExists). 커밋 창의 기본 첫 줄을 '메모 추가'·'메모 수정' 중에 고를 때 쓴다.
+     * 알 수 없으면(저장소를 고르지 않음, 연결 안 됨) null이고, 1.5초 안에 답이 없으면 기다리지 않는다.
+     * 묻는 일은 이 저장소의 범위에서 따로 돌려, 기다리기를 그만둬도 연결이 끝날 때까지 붙잡혀 있지 않게 한다
+     */
+    suspend fun memoFileExists(id: String, timeoutMs: Long = 1500): Boolean? {
+        val repo = memoRepo?.fullName ?: return null
+        if (!signedIn()) return null
+        val lookup = scope.async { runCatching { GitHubApi.memoFileExists(repo, id) }.getOrNull() }
+        return withTimeoutOrNull(timeoutMs) { lookup.await() }
     }
 
     // ---------- 쓰기: 메모 초안 ----------
