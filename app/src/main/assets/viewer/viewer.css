@@ -609,6 +609,43 @@ html.is-writing, html.is-writing body { overflow: hidden; }
 .win-shade { position: absolute; inset: 0; z-index: 19; }
 #memo-window .win-menu { top: 52px; right: 8px; bottom: auto; min-width: 236px; }
 
+/* ---------- 커밋 창 (memo-ui.js openCommitDialog): 웹 base.css의 확인 창(.confirm-dialog)과 같다 ----------
+   커밋 메시지 칸과 바뀐 줄은 memo.css가 꾸민다. 앱의 확인 창(Compose ConfirmDialog)과 모서리·여백·글자가 같다.
+   뒤 막(::backdrop)은 본문 화면 안만 덮으므로, 커밋 창이 떠 있는 동안 앱이 본문 밖(위 막대 등)을 같은 색으로 덮는다 (QuestionScreen DialogScrim) */
+.confirm-dialog {
+  width: min(400px, calc(100% - 32px));
+  padding: 24px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--bg-paper);
+  color: var(--text-sub);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.28);
+}
+
+.confirm-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+
+.confirm-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--text-main);
+}
+
+.confirm-dialog p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  word-break: keep-all;
+}
+
+.confirm-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 20px;
+}
+
 /* ---------- 본문 ---------- */
 .doc-content {
   font-size: 15.5px;

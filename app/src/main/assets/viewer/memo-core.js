@@ -60,5 +60,9 @@
     window.Prism?.highlightAllUnder?.(container);
   }
 
-  window.MemoCore = { MEMO_MAX, normalizeMemo, readStore, writeStore, removeStore, loadMarkdown, renderMarkdown };
+  // 커밋 메시지의 기본 첫 줄 (웹 defaultCommitSummary, 앱의 GitHubApi.defaultCommitSummary와 같다).
+  // exists: 저장소에 이미 {id}.md가 있는지 (있으면 수정, 없으면 추가). 커밋 창이 기본 첫 줄로 채운다
+  const defaultCommitSummary = (id, title, exists) => `${exists ? '메모 수정' : '메모 추가'}: ${id.toUpperCase()} ${title}`.trim();
+
+  window.MemoCore = { MEMO_MAX, normalizeMemo, readStore, writeStore, removeStore, loadMarkdown, renderMarkdown, defaultCommitSummary };
 })();

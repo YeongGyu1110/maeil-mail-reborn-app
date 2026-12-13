@@ -147,6 +147,7 @@
     if (id !== question.id && isPassed(id)) return;
     if (id === question.id) passed.clear(); // 앱이 따라잡았다
     const before = question.id;
+    if (id !== before) closeDialogs(); // 다른 질문으로 넘어가면 앞 질문의 커밋 창은 닫는다 (커밋하지 않은 것으로 끝난다)
     showQuestion(payload);
     if (before && before !== id) enterDoc(payload.enter);
     tellReady();
@@ -375,7 +376,8 @@
     }
     // 넘어가는 중에 다시 닿으면 그 움직임을 바로 끝내고 새로 민다 (빠르게 여러 번 넘길 때 손가락을 놓치지 않는다)
     if (swipe.state === 'settling' && e.touches.length === 1) swipe.finish();
-    if (e.touches.length !== 1 || swipe.state !== 'idle' || !memoWindow.hidden || memoWindow.contains(e.target) || hasSelection()) {
+    // 메모 창이나 커밋 창(본문의 '올리기')이 떠 있으면 넘기지 않는다
+    if (e.touches.length !== 1 || swipe.state !== 'idle' || !memoWindow.hidden || memoWindow.contains(e.target) || document.querySelector('dialog[open]') || hasSelection()) {
       trace('start-skip', e.touches.length, swipe.state, memoWindow.hidden, hasSelection());
       endTracking();
       return;
@@ -826,11 +828,12 @@
   function openEditor() {
     if (editor) return;
     session = sessionFromRecords();
+    commitDraft = {}; // 커밋 메시지는 메모 창을 열 때마다 기본 메시지에서 시작한다
     editor = UI.createMemoEditor({
       text: session.saved,
       hasMemo: Boolean(memoText()),
       getMemo: memoText, // 변경 사항('+3 −1')은 저장한 메모와 견준다. 그사이 기록이 바뀌어도 따라간다
-      commitNote: study?.canCommit ? `저장하면 ${study.repo}의 ${question.id}.md로 커밋돼요` : '',
+      commitNote: study?.canCommit ? `저장하면 커밋 메시지를 정해 ${study.repo}의 ${question.id}.md로 커밋해요` : '',
       ariaLabel: `${question.id.toUpperCase()} 메모`,
       onInput: () => {
         renderDraftState();
@@ -930,6 +933,7 @@
     editor = null;
     session = null;
     saving = false;
+    commitDraft = {};
     document.activeElement?.blur();
     hideWindow();
     renderMemo({ fresh });
@@ -1070,9 +1074,8 @@
     return draftSaving;
   }
 
-  // 저장: 초안을 메모로 만들고 GitHub에 커밋한다 (초안은 지워진다).
-  // shortcut: 자판의 Ctrl+Enter로 저장했는지 (저장 버튼이면 false)
-  async function save({ shortcut = false } = {}) {
+  // 저장: 초안을 메모로 만들고 GitHub에 커밋한다 (초안은 지워진다). 저장 버튼과 자판의 Ctrl+Enter가 같다
+  async function save() {
     if (draftSaving) await draftSaving; // 방금 누른 초안 저장이 끝난 뒤에 저장한다
     if (!editor || saving || conflict) return;
     closeMenu();
@@ -1092,8 +1095,13 @@
       return;
     }
     if (blockTooLong(text)) return;
-    // Ctrl+Enter는 쓰다가 잘못 누르기 쉬우므로 GitHub에 커밋할 때는 한 번 더 묻는다 (저장 버튼은 일부러 누르는 것이라 묻지 않는다)
-    if (shortcut && study?.canCommit && !(await confirmCommit())) return;
+    // GitHub에 커밋하면 먼저 커밋 창에서 커밋 메시지를 정하고 바뀐 줄을 확인한다 (웹 PR #34). 커밋은 저장소 기록에 남아 되돌리기 어렵다.
+    // 저장소를 고르지 않았거나 초안만 지우는 저장은 묻지 않고 바로 저장한다
+    let message = null;
+    if (willCommit(text)) {
+      message = await askCommitMessage(text);
+      if (!message) return;
+    }
     saving = true;
     editor.setBusy(true);
     const ok = await catchUp(text, { publish: true });
@@ -1105,24 +1113,94 @@
     }
     const id = question.id;
     // 초안을 메모로 저장했으니 초안은 지운다 (다른 곳의 초안을 합쳤다면 그 초안도)
-    take(await call('saveMemo', { id, text: editorText(), dropDraft: hasDraft() }), id);
+    const result = take(await call('saveMemo', { id, text: editorText(), dropDraft: hasDraft(), message }), id);
+    // GitHub에 올리지 못했으면 쓴 커밋 메시지를 '올리기'에서 다시 채운다
+    if (message && result.committed === false) unsentCommit = { id, ...message };
+    else if (result.committed) unsentCommit = null;
     saving = false;
     if (id === question.id) closeEditor({ fresh: true });
   }
 
-  async function confirmCommit() {
-    const yes = await confirmDialog({
-      title: 'GitHub에 커밋할까요?',
-      body: `${study.repo}의 ${question.id}.md로 커밋하고 메모 창을 닫아요. 메모는 그대로 두고 초안으로만 저장하려면 ${UI.MOD}+S를 누르세요.`,
-      yes: '커밋',
-      no: '계속 쓰기',
-      tone: 'primary',
-    });
-    if (!yes) {
-      editor?.focus({ keepSelection: true });
-      return false;
+  // ---------- 커밋 창 (웹 openCommitDialog를 본문 화면에 띄운다) ----------
+  // 메모 창에서 쓰던 커밋 메시지 (메모 창을 닫을 때까지 기억해, 계속 쓰기나 합치기로 돌아왔다가 다시 저장하면 채운다)
+  let commitDraft = {};
+  // GitHub에 올리지 못한 커밋의 메시지 { id, summary, description } ('올리기'에서 다시 채운다. 질문 화면을 닫으면 잊는다)
+  let unsentCommit = null;
+  let dialogsOpen = 0;
+  let recommitting = false;
+
+  // 커밋 창을 띄우는 동안 앱에 알린다: 뒤로 가기는 커밋 창을 닫고(memoBack), 본문 화면 밖(위 막대 등)도 어둡게 덮는다.
+  // 휴대폰에서는 창을 열 때 자판을 띄우지 않는다: 대개 기본 메시지 그대로 커밋하고, 자판이 화면 절반을 가리면 바뀐 줄과
+  // 버튼이 밀려 보이지 않는다. 고치려면 칸을 누른다 (웹은 첫 줄을 골라 두어 바로 덮어쓰게 한다)
+  async function commitDialog(options) {
+    if (!dialogsOpen++) tell('modal', { open: true });
+    const pending = UI.openCommitDialog(options);
+    document.activeElement?.blur();
+    try {
+      return await pending;
+    } finally {
+      if (!--dialogsOpen) tell('modal', { open: false });
     }
-    return Boolean(editor);
+  }
+
+  // 커밋 창의 기본 첫 줄은 저장소에 {id}.md가 있으면 '메모 수정', 없으면 '메모 추가'다 (커밋할 때도 같은 기준으로 정한다).
+  // 메모가 없으면 파일도 없고, GitHub에 올린 메모면 파일이 있다. 올리지 못한 메모는 기록만으로 알 수 없어 저장소에 묻는다
+  // (첫 커밋부터 실패했으면 파일이 없다). 물을 수 없으면(연결 안 됨, 1.5초 안에 답이 없음) 메모가 있는지로 짐작한다 (웹과 같다)
+  async function memoFileKnown(id, memo) {
+    if (!memo) return false;
+    if (!study?.uncommitted) return true;
+    const answer = await call('memoFileExists', { id });
+    return typeof answer?.exists === 'boolean' ? answer.exists : true;
+  }
+
+  // 저장할 때 커밋 창을 연다. '커밋'을 누르면 { summary, description }, 돌아가면 null (메모 창의 쓰던 자리로 돌아간다)
+  async function askCommitMessage(text) {
+    const id = question.id;
+    const memo = memoText();
+    let exists = Boolean(memo);
+    if (memo && study?.uncommitted) {
+      // 저장소에 묻는 동안(길어야 1.5초) 글이 바뀌지 않게 잠근다. 커밋 창이 보여 주는 바뀐 줄이 저장할 글과 같아야 한다
+      saving = true;
+      editor.setBusy(true);
+      exists = await memoFileKnown(id, memo);
+      saving = false;
+      if (!editor || id !== question.id) return null;
+      editor.setBusy(false);
+      renderSaveButton();
+    }
+    const result = await commitDialog({
+      title: '변경 사항 커밋',
+      target: `${study.repo} · ${id}.md`,
+      defaultSummary: Core.defaultCommitSummary(id, question.title, exists),
+      summary: commitDraft.summary,
+      description: commitDraft.description,
+      before: memo,
+      after: text,
+      // 바뀐 줄 없이 커밋하는 때: 저장은 했지만 GitHub에 올리지 못한 메모를 그대로 올린다
+      note: text === memo ? '저장한 메모와 같아요. 아직 GitHub에 올리지 않은 메모를 올려요.' : '',
+      cancelLabel: '계속 쓰기',
+    });
+    if (!editor || id !== question.id) return null;
+    commitDraft = { summary: result.summary, description: result.description };
+    if (!result.confirmed) {
+      editor.focus({ keepSelection: true });
+      return null;
+    }
+    // 창을 연 사이 메모 창의 글이 바뀌었으면(다른 곳에서 바뀐 기록을 새로 읽어, 고치지 않던 글을 바꾼 때) 확인한 바뀐 줄과
+    // 다른 글을 커밋하게 되므로 저장하지 않는다. 쓴 커밋 메시지는 남아 다시 저장하면 채워진다
+    if (editorText() !== text) {
+      toast('커밋 창을 연 사이 메모 창의 글이 바뀌었어요. 확인한 뒤 다시 저장해 주세요.');
+      editor.focus({ keepSelection: true });
+      return null;
+    }
+    return commitDraft;
+  }
+
+  // 떠 있는 커밋 창을 닫는다 (뒤로 가기, 다른 질문으로 넘어갈 때). 닫으면 '커밋'을 누르지 않은 것으로 끝난다. 닫았으면 true
+  function closeDialogs() {
+    const open = [...document.querySelectorAll('dialog[open]')];
+    for (const dialog of open) dialog.close();
+    return open.length > 0;
   }
 
   // 메모 창을 닫아도 되는지 묻고 닫는다 (←, 뒤로 가기, 앱이 다른 화면을 열려 할 때).
@@ -1171,10 +1249,15 @@
     else requestClose();
   }
 
-  window.memoBack = windowBack;
+  // 앱의 뒤로 가기: 커밋 창이 떠 있으면 커밋 창부터 닫는다 (본문의 '올리기'에서 연 창이면 메모 창은 닫혀 있다)
+  window.memoBack = () => {
+    if (!closeDialogs()) windowBack();
+  };
 
-  // 앱이 질문 화면을 떠나려 할 때 (알림으로 다른 질문 열기 등) 메모 창부터 닫아도 되는지 묻는다. 답은 leave로 알린다
+  // 앱이 질문 화면을 떠나려 할 때 (알림으로 다른 질문 열기 등) 메모 창부터 닫아도 되는지 묻는다. 답은 leave로 알린다.
+  // 떠 있는 커밋 창은 닫는다 (커밋하지 않은 것으로 끝나고, 저장하지 않은 변경이 있으면 아래에서 묻는다)
   window.requestLeave = async function (seq) {
+    closeDialogs();
     const left = await leaveWindow();
     if (!left) editor?.focus({ keepSelection: true });
     tell('leave', { seq, left });
@@ -1232,13 +1315,45 @@
     if (id === question.id) closeEditor();
   }
 
-  // GitHub 커밋만 실패했던 메모를 다시 올린다. 메모만 올리고, 쓰던 초안은 그대로 둔다 (dropDraft를 주지 않는다)
+  // GitHub 커밋만 실패했던 메모를 다시 올린다. 메모만 올리고, 쓰던 초안은 그대로 둔다 (dropDraft를 주지 않는다).
+  // 올리기 전에 커밋 창에서 커밋 메시지를 정한다 (지난번에 올리지 못한 메시지가 있으면 채운다)
   async function recommit() {
-    const memo = memoText();
-    if (!memo) return;
+    if (recommitting) return;
     const id = question.id;
-    take(await call('saveMemo', { id, text: memo }), id);
-    if (id === question.id && !editor) renderMemo();
+    const memo = memoText();
+    if (!willCommit(memo)) return;
+    recommitting = true;
+    try {
+      const kept = unsentCommit?.id === id ? unsentCommit : {};
+      const exists = await memoFileKnown(id, memo);
+      if (id !== question.id) return;
+      const answer = await commitDialog({
+        title: 'GitHub에 올리기',
+        target: `${study.repo} · ${id}.md`,
+        defaultSummary: Core.defaultCommitSummary(id, question.title, exists),
+        summary: kept.summary,
+        description: kept.description,
+        note: '저장한 메모를 그대로 올려요.',
+      });
+      if (id !== question.id) return;
+      unsentCommit = { id, summary: answer.summary, description: answer.description };
+      if (!answer.confirmed) return;
+      // 창이 떠 있는 동안 앱이 기록을 새로 읽었을 수 있다. 그사이 다른 곳에서 메모를 고쳤는데 창을 열 때의 메모를 올리면
+      // 새 메모를 옛 메모로 덮어쓰게 되므로, 지금 기록의 메모가 창을 열 때와 같고 아직 올릴 메모일 때만 올린다
+      const latest = memoText();
+      if (latest !== memo || !willCommit(latest)) {
+        if (latest !== memo) toast('커밋 창을 연 사이 다른 곳에서 메모가 바뀌어 올리지 않았어요. 바뀐 메모를 확인해 주세요.');
+        else if (!study?.uncommitted) toast('그사이 다른 곳에서 이 메모를 GitHub에 올렸어요.');
+        if (!editor) renderMemo();
+        return;
+      }
+      const message = { summary: answer.summary, description: answer.description };
+      const result = take(await call('saveMemo', { id, text: memo, message }), id);
+      if (result.committed) unsentCommit = null;
+      if (id === question.id && !editor) renderMemo();
+    } finally {
+      recommitting = false;
+    }
   }
 
   // ---------- 메모 창의 더보기 ----------
@@ -1350,6 +1465,8 @@
     renderStatus();
     renderLevel();
     getSelection()?.removeAllRanges();
+    closeDialogs();
+    unsentCommit = null;
     document.activeElement?.blur?.();
     window.scrollTo(0, 0);
   }

@@ -30,8 +30,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.maeilmail.app.account.GitHubApi
 import com.maeilmail.app.account.Records
 import com.maeilmail.app.data.Library
 import com.maeilmail.app.data.Question
@@ -72,6 +80,11 @@ fun QuestionScreen(
     val viewer = remember { ViewerController() }
     // 메모 창이 열려 있는지 (본문 스크립트가 알려 준다)
     var memoOpen by remember { mutableStateOf(false) }
+    // 본문 화면이 커밋 창을 띄웠는지 (본문 스크립트가 알려 준다). 그동안 뒤로 가기는 커밋 창을 닫고, 본문 밖(위 막대 등)도 어둡게 덮는다
+    var modalOpen by remember { mutableStateOf(false) }
+    // 본문 화면(WebView)이 놓인 자리 (이 화면 기준). 커밋 창이 떠 있으면 그 밖을 커밋 창의 뒤 막(::backdrop)과 같은 색으로 덮는다
+    var docBounds by remember { mutableStateOf(Rect.Zero) }
+    var screenOrigin by remember { mutableStateOf(Offset.Zero) }
     var confirm by remember { mutableStateOf<ConfirmRequest?>(null) }
     var pickingRepo by remember { mutableStateOf(false) }
     // 메모 창에 닫아도 되는지 물은 것: 번호 → (닫았을 때 할 일, 그대로 있을 때 할 일)
@@ -85,8 +98,8 @@ fun QuestionScreen(
         leaving[seq] = action to stay
         viewer.requestLeave(seq)
     }
-    // 메모 창이 열려 있으면 뒤로 가기는 메모 창의 ←와 같다
-    BackHandler { if (memoOpen) viewer.back() else onBack() }
+    // 메모 창이 열려 있으면 뒤로 가기는 메모 창의 ←와 같다. 커밋 창이 떠 있으면 커밋 창부터 닫는다 (본문 스크립트의 memoBack)
+    BackHandler { if (memoOpen || modalOpen) viewer.back() else onBack() }
     LaunchedEffect(interrupt) { interrupt?.let { leave(stay = onStay, action = it) } }
 
     // 읽어 둔 답변 본문 (질문 ID, 본문). 질문이 바뀌거나 새로 받으면 다시 읽는다. 본문이 ""이면 받아 둔 파일이 없다.
@@ -138,7 +151,22 @@ fun QuestionScreen(
     }
 
     // 화면 끝까지 그리므로(edge-to-edge) 키보드가 올라와도 창이 줄지 않는다. 키보드만큼 직접 줄여 메모 칸과 버튼이 가리지 않게 한다
-    Column(Modifier.fillMaxSize().background(colors.bgCanvas).imePadding()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(colors.bgCanvas)
+            .onGloballyPositioned { screenOrigin = it.positionInWindow() }
+            // 커밋 창이 떠 있으면 본문 화면 밖(위 막대, 상태 표시줄, 아래 손잡이 자리)을 커밋 창의 뒤 막과 같은 색으로 덮는다.
+            // 본문 화면 안은 커밋 창의 뒤 막(::backdrop)이 덮으므로, 둘이 이어져 화면 전체가 한 번에 어두워진 것으로 보인다
+            .drawWithContent {
+                drawContent()
+                if (!modalOpen) return@drawWithContent
+                val doc = docBounds.translate(-screenOrigin)
+                if (doc.top > 0f) drawRect(DialogScrim, size = size.copy(height = doc.top))
+                if (doc.bottom < size.height) drawRect(DialogScrim, topLeft = Offset(0f, doc.bottom), size = size.copy(height = size.height - doc.bottom))
+            }
+            .imePadding(),
+    ) {
         // 메모 창은 본문(WebView) 안에서 화면 전체를 쓰므로, 위 막대를 숨기고 상태 표시줄과 아래 손잡이 자리만 비운다.
         // 메모 창을 닫은 동안에는 본문이 아래 손잡이 뒤까지 닿고, 본문의 끝만 그만큼 띄운다 (bottomInset)
         if (!memoOpen) PageBar(origin, onBack = onBack) {
@@ -164,6 +192,7 @@ fun QuestionScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .then(if (memoOpen) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
+                .onGloballyPositioned { docBounds = it.boundsInWindow() }
                 .background(colors.bgPaper),
         ) {
             val shown = loaded
@@ -203,6 +232,7 @@ fun QuestionScreen(
                         fun study() = studyOf(Records.state.value, memoId).toJson()
                         when (name) {
                             "memoWindow" -> memoOpen = payload.optBoolean("open")
+                            "modal" -> modalOpen = payload.optBoolean("open")
                             "leave" -> leaving.remove(payload.optInt("seq"))?.let { (action, stay) ->
                                 if (payload.optBoolean("left")) action() else stay()
                             }
@@ -238,6 +268,10 @@ fun QuestionScreen(
                                     raw = payload.optString("text"),
                                     title = state.catalog.question(memoId)?.title.orEmpty(),
                                     dropDraft = payload.optBoolean("dropDraft"),
+                                    // 커밋 창에서 정한 커밋 메시지 (커밋하지 않는 저장이면 없다)
+                                    message = payload.optJSONObject("message")?.let {
+                                        GitHubApi.CommitMessage(it.optString("summary"), it.optString("description"))
+                                    },
                                 )
                                 reply(
                                     JSONObject()
@@ -259,6 +293,10 @@ fun QuestionScreen(
                             "deleteDraft" -> Records.launch {
                                 val saved = Records.deleteDraft(memoId)
                                 reply(JSONObject().put("saved", saved).put("study", study()))
+                            }
+                            // 커밋 창의 기본 첫 줄('메모 추가'·'메모 수정')을 고르려고 저장소에 메모 파일이 있는지 묻는다. 모르면 null
+                            "memoFileExists" -> Records.launch {
+                                reply(JSONObject().put("exists", Records.memoFileExists(memoId) ?: JSONObject.NULL))
                             }
                             // 저장 직전에 다른 곳에서 바뀌었는지 보려고 서버에서 새로 읽는다. 읽지 못하면 failed
                             "latest" -> Records.launch {
@@ -351,6 +389,9 @@ private class ConfirmRequest(
 
 /** 바탕색으로 덮은 채 이만큼 지나도 본문을 다 그리지 못했으면 스켈레톤을 보인다 */
 private const val SKELETON_AFTER_MS = 1_000L
+
+/** 커밋 창 뒤를 덮는 색. 본문 화면의 커밋 창 뒤 막(viewer.css .confirm-dialog::backdrop)과 같은 값이어야 이어져 보인다 */
+private val DialogScrim = Color.Black.copy(alpha = 0.45f)
 
 /** 본문 학습 기록 칸에 넘길 이 질문의 기록 */
 private fun studyOf(records: Records.State, id: String) = StudyState(
