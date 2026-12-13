@@ -516,6 +516,7 @@
     badge.textContent = LEVEL_LABELS[level];
     badge.hidden = level === 'new';
     memo.hidden = !record?.memo && !record?.draft;
+    memo.title = record?.draft ? '초안 이어 쓰기' : '내 메모 보기';
     root.querySelector('.doc-status').hidden = !record || (badge.hidden && memo.hidden);
   }
 
@@ -622,9 +623,12 @@
     studySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
+  // '내 메모': 초안이 있으면 메모 창을 바로 열어 이어 쓴다. 쓰던 글을 이어 쓰러 왔으니 메모 자리로 내려가지 않는다 (웹 PR #35).
+  // 메모만 있으면 본문 끝의 메모로 내려간다
   statusMemo.addEventListener('click', (e) => {
     e.preventDefault();
-    memoSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (draftOf()) openEditor();
+    else memoSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
   document.getElementById('memo-repo-pick').addEventListener('click', () => tell('pickRepo'));
