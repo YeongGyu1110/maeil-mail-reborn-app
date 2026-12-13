@@ -753,9 +753,22 @@
     } else if (!draft) {
       nodes.push(emptyMemo());
     }
+    // 다시 그리면 메모 자리에서 누른 버튼(예: '올리기')이 사라져 포커스가 문서 처음으로 튕긴다. 무엇에 있었는지 적어 두고 아래에서 되살린다 (웹과 같다)
+    const focusedAction = memoBody.contains(document.activeElement) ? document.activeElement.dataset.action || '' : null;
     memoBody.replaceChildren(...nodes);
     // 초안이 있으면 초안 알림의 '이어 쓰기'로 연다 (같은 버튼을 두 번 두지 않는다)
     memoEdit.hidden = !memo || Boolean(draft);
+    // 새로 그린 같은 버튼으로, 그 버튼이 없어졌으면(올리기에 성공했으면, 초안이 사라졌으면) 메모 창을 여는 버튼으로 옮긴다
+    if (focusedAction === null) return;
+    const same = focusedAction ? memoBody.querySelector(`[data-action="${focusedAction}"]`) : null;
+    if (same) same.focus({ preventScroll: true });
+    else focusMemoEntry();
+  }
+
+  // 메모 자리에서 메모 창을 여는 버튼에 포커스를 둔다: '편집', 초안이 있으면 '이어 쓰기', 메모가 없으면 빈 메모 칸 (웹 focusMemoEntry)
+  function focusMemoEntry() {
+    const target = memoEdit.hidden ? memoBody.querySelector('[data-action="draft-resume"], [data-action="memo-write"]') : memoEdit;
+    target?.focus({ preventScroll: true });
   }
 
   // 다른 질문으로 넘어가거나 로그아웃하면 메모 창을 닫는다 (앱이 먼저 떠나도 되는지 묻는다: requestLeave)
