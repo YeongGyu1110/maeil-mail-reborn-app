@@ -486,7 +486,6 @@
 
   // ---------- 학습 기록: 이해도 · 내 메모 ----------
   const studySection = document.getElementById('study');
-  const memoSection = document.getElementById('memo');
   const statusLevel = document.getElementById('status-level');
   const statusMemo = document.getElementById('status-memo');
   const levelOptions = [...document.querySelectorAll('#level-control .level-option')];
@@ -623,12 +622,12 @@
     studySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
-  // '내 메모': 초안이 있으면 메모 창을 바로 열어 이어 쓴다. 쓰던 글을 이어 쓰러 왔으니 메모 자리로 내려가지 않는다 (웹 PR #35).
-  // 메모만 있으면 본문 끝의 메모로 내려간다
+  // '내 메모': 본문 끝의 메모 자리로 내려가지 않고 메모 창을 바로 연다 (웹 PR #35).
+  // 초안이 있으면 이어 쓰러 온 것이니 작성으로, 메모만 있으면 읽으려고 여는 일이 많으니 미리보기로 연다
+  // (웹은 메모만 있으면 옆 패널에 메모 보기를 연다. 앱은 메모 창의 미리보기가 그 자리다)
   statusMemo.addEventListener('click', (e) => {
     e.preventDefault();
-    if (draftOf()) openEditor();
-    else memoSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    openEditor({ read: !draftOf() });
   });
 
   document.getElementById('memo-repo-pick').addEventListener('click', () => tell('pickRepo'));
@@ -828,7 +827,8 @@
 
   // 편집기(memo-ui.js)의 부품을 그대로 쓰고 자리만 옮긴다: 위 막대에 닫기·보기 전환·변경 사항·저장·더보기, 지면에 질문 제목과 글,
   // 아래 막대에 서식. 웹 편집기의 머리(제목, ✕)는 위 막대와 지면의 제목이 맡으므로 뗀다
-  function openEditor() {
+  // read: 미리보기로 연다 (제목 아래 '내 메모'로 메모를 읽으러 왔을 때). 위 막대의 '작성'을 누르면 바로 고친다
+  function openEditor({ read = false } = {}) {
     if (editor) return;
     session = sessionFromRecords();
     commitDraft = {}; // 커밋 메시지는 메모 창을 열 때마다 기본 메시지에서 시작한다
@@ -895,6 +895,7 @@
     memoWindow.replaceChildren(el);
     showWindow();
     editor.mount(); // 편집기는 늘 작성으로 연다 (웹 PR #35부터 웹도 마지막에 고른 보기를 기억하지 않는다)
+    if (read) $('.memo-mode[data-mode="preview"]').click(); // 보기 전환은 편집기가 맡으므로 그 버튼으로 바꾼다
     renderDraftState();
     renderSaveButton();
     // 앱은 기록을 열 때 1분이 지났을 때만 다시 읽어, 다른 기기에서 방금 저장한 초안이나 메모가 아직 없을 수 있다.
@@ -1414,7 +1415,7 @@
     }
   });
 
-  memoEdit.addEventListener('click', openEditor);
+  memoEdit.addEventListener('click', () => openEditor());
 
   // ---------- 질문 화면을 닫을 때 ----------
   // 앱은 이 문서 하나를 두고 질문 화면을 열 때마다 빌려 쓴다 (예전에는 열 때마다 새로 만들었다).
