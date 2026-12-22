@@ -95,6 +95,10 @@ class ViewerHost(private val context: Context) {
     private fun create(dark: Boolean, background: Int): WebView {
         val started = SystemClock.uptimeMillis()
         val webView = WebView(context).apply {
+            // 자리를 가득 채운다고 미리 정해 둔다. 정하지 않으면 붙이는 자리(Compose AndroidView)가 기본값인 WRAP_CONTENT를 주는데,
+            // WebView는 높이가 WRAP_CONTENT이면 화면 높이를 0으로 여겨 CSS의 vh가 모두 0이 된다
+            // (커밋 창의 '바뀐 줄 보기' 상자가 max-height: 36vh = 0으로 접혀 보이지 않았다. 이슈 #20)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             settings.javaScriptEnabled = true
             // 편집기 보기 설정을 이 기기에 둔다 (localStorage). 예전 앱이 여기에 보관하던 쓰던 메모는 처음 열 때 계정의 초안으로 옮긴다
             settings.domStorageEnabled = true
