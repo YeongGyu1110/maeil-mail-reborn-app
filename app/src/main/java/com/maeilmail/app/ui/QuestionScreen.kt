@@ -8,19 +8,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,7 +65,6 @@ import org.json.JSONObject
  * entry: 이 화면에서 id가 바뀌어 다른 질문을 그릴 때 새 문서가 들어오는 쪽 (링크로 열면 앞, 링크로 들른 질문에서 돌아오면 뒤).
  * interrupt: 앱 밖(알림, 위젯, 메일)에서 다른 화면을 열어 달라고 했을 때 할 일. 그대로 있기로 하면 onStay를 부른다.
  */
-@OptIn(ExperimentalLayoutApi::class) // WindowInsets.imeAnimationTarget
 @Composable
 fun QuestionScreen(
     state: Library.State,
@@ -161,11 +157,11 @@ fun QuestionScreen(
         )
     }
 
-    // 화면 끝까지 그리므로(edge-to-edge) 키보드가 올라와도 창이 줄지 않는다. 키보드만큼 직접 줄여 메모 칸과 버튼이 가리지 않게 한다.
-    // 키보드가 오르내리는 동안 장면마다 따라 줄이지 않고, 움직이기 시작할 때 다 오른(내린) 높이로 한 번에 줄인다 (imeAnimationTarget, 이슈 #21).
+    // 화면 끝까지 그리므로(edge-to-edge) 키보드가 올라와도 창이 줄지 않는다. 질문 화면도 키보드만큼 줄이지 않는다 (이슈 #21).
     // 본문 화면(WebView)은 크기가 바뀔 때마다 GPU에 그릴 자리를 새로 만드느라 한 번에 0.05–0.15초씩 앱의 화면 그리기를 멈춘다.
-    // 장면마다 줄이면 키보드가 오르는 0.5초 동안 크기가 5–8번 바뀌어 화면이 멈칫멈칫했다 (커밋 창에서는 한 번에 0.3초까지).
-    // 한 번에 줄이면 키보드가 오르는 동안 본문 아래가 잠깐 비지만, 곧 키보드가 덮는다
+    // 키보드도 앱의 장면에 맞춰 움직이므로, 키보드를 따라 장면마다 줄이면 키보드와 화면이 함께 멈칫거렸다 (커밋 창에서는 한 번에 0.3초까지).
+    // 대신 키보드가 본문 화면을 가리는 높이를 본문 스크립트에 장면마다 알리고, 메모 창과 커밋 창의 아래 끝을 그만큼 올린다
+    // (MarkdownView의 setKeyboard). 본문 화면 안에서 자리를 옮기는 것은 장면마다 해도 가볍다
     Column(
         Modifier
             .fillMaxSize()
@@ -197,8 +193,7 @@ fun QuestionScreen(
                         }
                     }
                 }
-            }
-            .windowInsetsPadding(WindowInsets.imeAnimationTarget),
+            },
     ) {
         // 메모 창은 본문(WebView) 안에서 화면 전체를 쓰므로, 위 막대를 숨기고 상태 표시줄과 아래 손잡이 자리만 비운다.
         // 메모 창을 닫은 동안에는 본문이 아래 손잡이 뒤까지 닿고, 본문의 끝만 그만큼 띄운다 (bottomInset)
