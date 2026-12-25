@@ -183,8 +183,8 @@ fun App(openRequest: OpenRequest?, onOpenHandled: () -> Unit) {
         Records.clearNotice()
     }
 
-    // 이해도·별표를 저장하지 못했을 때 (설정에도 남아 있다)
-    LaunchedEffect(records.error) { records.error?.let { snackbar.showSnackbar(it) } }
+    // 이해도·별표를 저장하지 못했을 때 (설정에도 남아 있다). 초안 저장처럼 부른 쪽이 따로 알린 것은 다시 띄우지 않는다
+    LaunchedEffect(records.error) { records.error?.takeUnless { records.quietError }?.let { snackbar.showSnackbar(it) } }
 
     CompositionLocalProvider(LocalViewerHost provides viewerHost) {
         Box(Modifier.fillMaxSize().background(colors.bgCanvas)) {

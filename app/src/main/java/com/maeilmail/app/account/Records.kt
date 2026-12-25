@@ -121,6 +121,8 @@ object Records {
         /** 보내지 못한(보내는 중인) 변경 수 */
         val pending: Int = 0,
         val error: String? = null,
+        /** 이 오류를 부른 쪽이 따로 알려(초안 저장 등) 아래 알림으로 다시 띄우지 않는지. 설정에는 그대로 보인다 */
+        val quietError: Boolean = false,
         /** 한 번 보여주고 지우는 알림 (메모 저장 결과 등) */
         val notice: String? = null,
     ) {
@@ -308,14 +310,17 @@ object Records {
         }
     }
 
-    /** 보내지 못한 변경을 지금 보낸다 (백그라운드 작업에서도 부른다). 다 보냈거나 보낼 것이 없으면 true */
-    suspend fun flushNow(): Boolean = withContext(Dispatchers.Main.immediate) {
+    /**
+     * 보내지 못한 변경을 지금 보낸다 (백그라운드 작업에서도 부른다). 다 보냈거나 보낼 것이 없으면 true.
+     * quiet: 연결이 없어 보내지 못했다는 것을 부른 쪽이 따로 알린다 (아래 알림으로 두 번 보이지 않게)
+     */
+    suspend fun flushNow(quiet: Boolean = false): Boolean = withContext(Dispatchers.Main.immediate) {
         flushJob?.cancel()
-        flush()
+        flush(quiet)
     }
 
     /** 대기열을 보낸다. 다 보냈으면 true */
-    private suspend fun flush(): Boolean = flushLock.withLock {
+    private suspend fun flush(quiet: Boolean = false): Boolean = flushLock.withLock {
         if (pending.isEmpty()) return@withLock true
         if (!signedIn()) return@withLock false
         val uid = Account.state.value.user?.uid ?: return@withLock false
@@ -337,14 +342,14 @@ object Records {
                 writePending()
                 writeSnapshot()
             }
-            _state.update { it.copy(error = null) }
+            _state.update { it.copy(error = null, quietError = false) }
             publish()
             pending.isEmpty()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             if (isNetworkError(e)) {
                 // 연결되면 보낸다: 간격을 늘려 가며 다시 해 본다 (앱을 닫아도 대기열은 기기에 남는다)
-                _state.update { it.copy(error = "저장하지 못했어요. 이 기기에 보관했다가 연결되면 저장할게요") }
+                _state.update { it.copy(error = "저장하지 못했어요. 이 기기에 보관했다가 연결되면 저장할게요", quietError = quiet) }
                 // 앱이 뒤로 가 인터넷이 막혔을 수도 있으니, 인터넷이 될 때 시스템이 보내 주도록 맡겨 둔다
                 RecordsWorker.enqueue(appContext)
                 val wait = retryDelay
@@ -355,7 +360,8 @@ object Records {
                 }
             } else {
                 // 규칙 거부 등 다시 보내도 같은 오류는 멈추고 다음에 앱을 열 때 다시 보낸다
-                _state.update { it.copy(error = "저장이 거부됐어요 (${Account.errorMessage(e)}). 바꾼 내용은 이 기기에 보관해 두었어요") }
+                // 부른 쪽은 연결이 없을 때의 말만 하므로, 거부된 까닭은 늘 아래 알림으로 띄운다
+                _state.update { it.copy(error = "저장이 거부됐어요 (${Account.errorMessage(e)}). 바꾼 내용은 이 기기에 보관해 두었어요", quietError = false) }
             }
             false
         }
@@ -503,7 +509,8 @@ object Records {
         val draft = Draft(normalizeMemo(raw), System.currentTimeMillis(), base)
         if (!draft.storable() || !signedIn()) return DraftResult(saved = false, draft = null)
         update(id, mapOf(DRAFT_FIELD to draft.toMap()), flushSoon = false)
-        return DraftResult(saved = flushNow(), draft = draft)
+        // 보관만 했으면 메모 창이 '초안을 이 기기에 보관했어요'로 알린다 (앱의 '저장하지 못했어요'까지 띄우면 같은 말이 두 번 뜬다)
+        return DraftResult(saved = flushNow(quiet = true), draft = draft)
     }
 
     /** 초안을 지운다. 메모는 그대로다. 계정에 썼으면 true (못 썼으면 기기에 보관했다가 보낸다) */

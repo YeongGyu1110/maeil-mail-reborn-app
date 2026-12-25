@@ -1163,9 +1163,12 @@
         toast(`저장된 메모가 ${Core.MEMO_MAX.toLocaleString()}자를 넘어 초안으로 저장할 수 없어요. 메모로 저장해 주세요.`);
         return false;
       }
+      // 저장했다고 아래 알림(토스트)으로 알린다. '초안 저장하고 닫기'로 메모 창을 닫아도 남는다 (예전에는 글 아래에만 보여, 닫으면 알 길이 없었다. 웹과 같다)
+      toast(result.saved ? '초안을 저장했어요.' : '초안을 이 기기에 보관했어요. 연결되면 올려요.');
       if (!editor || id !== question.id) return result.saved;
       session = { ...session, draftAt: result.draft.at, saved: result.draft.text };
-      editor.setDraftState(result.saved ? '초안을 저장했어요' : '초안 · 이 기기에 보관했어요 · 연결되면 올려요');
+      if (result.saved) renderDraftState(); // 초안 · 방금 저장
+      else editor.setDraftState('초안 · 이 기기에 보관했어요 · 연결되면 올려요');
       renderStatus();
       renderSaveButton();
       return true;
