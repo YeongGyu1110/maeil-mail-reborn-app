@@ -484,6 +484,57 @@
     document.documentElement.style.setProperty('--inset-bottom', `${bottom}px`);
   };
 
+  // ---------- 화면 키보드 ----------
+  // 앱은 키보드가 올라와도 본문 화면(WebView)의 크기를 바꾸지 않고, 키보드가 본문 화면을 가리는 높이를 장면마다 알려 준다 (이슈 #21).
+  // 크기를 바꾸면 그때마다 앱의 화면 그리기가 0.05–0.15초씩 멈춰 키보드와 함께 멈칫거렸다. 메모 창과 커밋 창은 아래 끝을 그만큼 올린다 (--keyboard).
+  // --keyboard는 그 창에만 건다. 문서 맨 위(html)에 걸면 본문과 미리 그려 둔 옆 질문까지 장면마다 모양을 다시 계산해 한 번에 10ms씩 걸렸다(창에만 2ms).
+  // 브라우저는 화면 크기가 바뀔 때 쓰던 칸을 보이는 곳으로 넘겨 주었는데, 크기가 그대로이니 키보드가 오르는 동안 여기서 넘긴다
+  let keyboard = 0;
+  window.setKeyboard = function (height) {
+    const rising = height > keyboard;
+    keyboard = height;
+    placeAboveKeyboard();
+    if (rising) revealFocused();
+  };
+
+  // 커밋 창이 떠 있으면 뒤의 메모 창은 그대로 둔다 (창의 뒤 막이 덮는다). 장면마다 뒤의 편집기까지 다시 배치하지 않게 한다
+  function placeAboveKeyboard() {
+    const value = `${keyboard}px`;
+    const dialog = document.querySelector('dialog.confirm-dialog');
+    const target = dialog || document.getElementById('memo-window');
+    if (target.style.getPropertyValue('--keyboard') !== value) target.style.setProperty('--keyboard', value);
+  }
+  // 커밋 창은 열 때마다 body에 새로 붙고 닫으면 떼어 낸다. 키보드가 떠 있는 채로 열리거나(메모 창에서 쓰다가 저장),
+  // 커밋 창이 떠 있는 동안 키보드가 움직였으면 붙이고 뗄 때 맞춘다
+  new MutationObserver(placeAboveKeyboard).observe(document.body, { childList: true });
+
+  // 메모 창에서 쓰는 칸: 커서가 있는 줄을, 커밋 창의 칸: 칸 전체를 키보드 위로 보이게 넘긴다
+  function revealFocused() {
+    const field = document.activeElement;
+    if (!field || !field.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="button"])')) return;
+    if (field.matches('#memo-window .memo-input')) revealCaret(field);
+    else field.scrollIntoView({ block: 'nearest' });
+  }
+
+  // 메모 창의 글 칸은 글 길이만큼 늘어나고 지면(.win-paper)째로 넘어간다. 커서가 있는 줄의 아래 끝은 커서 앞까지의 글만 넣은
+  // 같은 모양의 숨긴 글 칸 높이로 잰다 (줄 바꿈이 글 칸과 같다)
+  function revealCaret(input) {
+    const paper = input.closest('.win-paper');
+    if (!paper) return;
+    const probe = input.cloneNode(false);
+    probe.removeAttribute('placeholder'); // 비면 안내 글 높이가 되지 않게
+    probe.setAttribute('aria-hidden', 'true');
+    probe.tabIndex = -1;
+    probe.style.cssText = `position: absolute; top: 0; left: 0; width: ${input.offsetWidth}px; visibility: hidden; pointer-events: none;`;
+    probe.value = input.value.slice(0, input.selectionEnd);
+    input.after(probe);
+    const caretBottom = probe.offsetHeight - parseFloat(getComputedStyle(input).paddingBottom);
+    probe.remove();
+    const top = input.getBoundingClientRect().top - paper.getBoundingClientRect().top + paper.scrollTop;
+    const bottom = top + caretBottom + 8;
+    if (bottom > paper.scrollTop + paper.clientHeight) paper.scrollTop = bottom - paper.clientHeight;
+  }
+
   // ---------- 학습 기록: 이해도 · 내 메모 ----------
   const studySection = document.getElementById('study');
   const statusLevel = document.getElementById('status-level');

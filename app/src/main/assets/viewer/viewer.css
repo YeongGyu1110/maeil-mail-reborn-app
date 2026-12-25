@@ -417,12 +417,15 @@ body {
 /* 메모 창을 연 동안 뒤의 본문은 넘어가지 않는다 (읽던 자리는 그대로 남는다) */
 html.is-writing, html.is-writing body { overflow: hidden; }
 
+/* 안쪽의 아래 끝은 화면 키보드 위에 둔다 (--keyboard: 키보드가 본문 화면을 가리는 높이. 앱이 장면마다 알리면 viewer.js setKeyboard가 이 창에 건다).
+   창의 크기는 그대로 두고 안쪽만 줄인다. 화면만 한 창의 크기를 장면마다 바꾸면 조금 더 무거웠다 */
 .memo-window {
   position: fixed;
   inset: 0;
   z-index: 10;
   display: flex;
   flex-direction: column;
+  padding-bottom: var(--keyboard, 0px);
   background: var(--bg-canvas);
 }
 
@@ -644,6 +647,11 @@ html.is-writing, html.is-writing body { overflow: hidden; }
 }
 
 .confirm-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+
+/* 화면 키보드 위의 남은 곳 가운데에 둔다. 넘치면 창 안에서 넘긴다 (memo.css의 max-height를 이기도록 dialog로 시작한다).
+   키보드를 따라 장면마다 옮기므로 따로 그려 두어(will-change), 옮길 때마다 그림자까지 다시 그리지 않게 한다 */
+dialog.confirm-dialog { bottom: var(--keyboard, 0px); will-change: transform; }
+dialog.memo-commit-dialog { max-height: calc(100% - 32px - var(--keyboard, 0px)); }
 
 .confirm-dialog h2 {
   margin: 0 0 8px;

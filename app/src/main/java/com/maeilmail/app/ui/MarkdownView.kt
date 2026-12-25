@@ -2,18 +2,25 @@ package com.maeilmail.app.ui
 
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -23,7 +30,9 @@ import com.maeilmail.app.account.Records
 import com.maeilmail.app.data.Question
 import com.maeilmail.app.ui.theme.AppTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 /** 본문 끝 학습 기록 칸(이해도 · 내 메모)에 넘길 이 질문의 기록 */
 data class StudyState(val item: Records.Item, val canCommit: Boolean, val repo: String?) {
@@ -115,7 +124,8 @@ fun MarkdownView(
 ) {
     val context = LocalContext.current
     val colors = AppTheme.colors
-    val fontScale = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
     // 앱 화면이 둔 본문 화면을 빌린다 (ViewerHost). 없으면(미리보기 등) 이 화면만 쓸 것을 만든다
     val shared = LocalViewerHost.current
     val host = shared ?: remember { ViewerHost(context) }
@@ -210,6 +220,17 @@ fun MarkdownView(
         webView.evaluateJavascript("setInsets({ bottom: ${bottomInset.value} })", null)
     }
 
+    // 키보드가 본문 화면을 가리는 높이(CSS 픽셀)를 키보드가 오르내리는 장면마다 알린다. 본문 스크립트가 메모 창과 커밋 창의 아래 끝을
+    // 그만큼 올린다. 본문 화면의 크기는 바꾸지 않는다: 크기를 바꿀 때마다 앱의 화면 그리기가 멈춘다 (QuestionScreen, 이슈 #21)
+    var belowView by remember { mutableIntStateOf(0) } // 본문 화면 아래 끝부터 화면 아래 끝까지 (px)
+    val ime = WindowInsets.ime
+    LaunchedEffect(pageReady, webView, ime, density) {
+        if (!pageReady) return@LaunchedEffect
+        snapshotFlow { (ime.getBottom(density) - belowView).coerceAtLeast(0) }
+            .distinctUntilChanged()
+            .collect { webView.evaluateJavascript("setKeyboard(${it / density.density})", null) }
+    }
+
     LaunchedEffect(pageReady, colors.isDark) {
         if (!pageReady) return@LaunchedEffect
         webView.setBackgroundColor(colors.bgPaper.toArgb())
@@ -223,7 +244,9 @@ fun MarkdownView(
     key(webView) {
         AndroidView(
             factory = { webView.also { (it.parent as? ViewGroup)?.removeView(it) } },
-            modifier = modifier.clipToBounds(),
+            modifier = modifier
+                .clipToBounds()
+                .onGloballyPositioned { belowView = (it.findRootCoordinates().size.height - it.boundsInRoot().bottom).roundToInt() },
         )
     }
 }
