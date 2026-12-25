@@ -152,11 +152,12 @@ fun HomeScreen(
         listState.follow(id, leading + at)
     }
 
-    // 필터를 바꾸면 목록 맨 위로
+    // 필터를 바꾸면 목록 맨 위로. 목록을 다시 그릴 때 옮긴다 (requestScrollToItem): 곧바로 옮기면(scrollToItem)
+    // 필터를 풀며 맨 앞에 다시 생기는 줄(알림 안내)이 그 위에 끼어들어, 맨 위가 화면 위로 밀려났다
     LaunchedEffect(filter) {
         snapshotFlow { listOf(filter.category, filter.level, filter.starred, filter.received) }
             .drop(1)
-            .collect { listState.scrollToItem(0) }
+            .collect { listState.requestScrollToItem(0) }
     }
 
     // 뒤로 가기: 필터 → 앱 나가기
