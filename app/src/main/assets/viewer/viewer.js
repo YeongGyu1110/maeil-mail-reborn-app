@@ -1346,7 +1346,8 @@
     await leaveWindow();
   }
 
-  // ←와 뒤로 가기: 펼친 목록을 닫고, 겹친 곳을 고르던 중이면 고르기를 그만두고, 아니면 편집기를 닫는다 (메모 보기에서 열었으면 메모 보기로).
+  // ←와 뒤로 가기: 펼친 목록을 닫고, 겹친 곳을 고르던 중이면 고르기를 그만두고, 변경 사항('+3 −1')을 보던 중이면 그 전에 보던 보기
+  // (작성·미리보기)로 돌아가고 (이슈 #15. 자판은 띄우지 않는다), 아니면 편집기를 닫는다 (메모 보기에서 열었으면 메모 보기로).
   // 메모 보기면 메모 창을 닫는다
   function windowBack() {
     if (!editor) {
@@ -1355,7 +1356,7 @@
     }
     if (menu) closeMenu();
     else if (conflict) conflict.el.querySelector('[data-action="conflict-cancel"]').click();
-    else requestClose();
+    else if (!editor.leaveChanges({ focus: false })) requestClose();
   }
 
   // 앱의 뒤로 가기: 커밋 창이 떠 있으면 커밋 창부터 닫는다 (본문의 '올리기'에서 연 창이면 메모 창은 닫혀 있다)
