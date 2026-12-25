@@ -34,9 +34,11 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -66,6 +68,7 @@ import com.maeilmail.app.ui.theme.LineIcons
 import com.maeilmail.app.ui.theme.Radius
 import com.maeilmail.app.ui.theme.TextStyles
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 /**
  * 첫 화면: 오늘의 질문과 질문 목록을 한 화면에 둔다.
@@ -159,10 +162,20 @@ fun HomeScreen(
     // 뒤로 가기: 필터 → 앱 나가기
     BackHandler(enabled = filter.active, onBack = filter::reset)
 
+    // 목록 맨 위로 (웹은 스크롤바를 끌거나 새로 고쳐 올라가지만, 앱은 손가락으로 220개를 밀어 올려야 했다).
+    // 필터를 풀면 위의 효과가 맨 위로 옮기므로, 필터가 없을 때만 직접 올린다
+    val scope = rememberCoroutineScope()
+    val toTop: () -> Unit = { scope.launch { listState.animateScrollToItem(0) } }
+    // 한 화면 넘게 내려갔는지: 맨 위의 행 순번이 화면에 보이는 행 수보다 크다 (글자 크기와 상관없이 한 화면 남짓)
+    val farFromTop by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex >= listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1) }
+    }
+
     var menu by remember { mutableStateOf<OpenMenu?>(null) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(colors.bgCanvas)) {
-            HomeBar(onBrand = filter::reset, onSearch = onSearch, onSettings = onSettings)
+            // 로고: 필터를 풀고 맨 위로 (웹의 로고 링크가 첫 목록을 새로 여는 것과 같다)
+            HomeBar(onBrand = { if (filter.active) filter.reset() else toTop() }, onSearch = onSearch, onSettings = onSettings)
             FilterBar(catalog, filter, received.size, base, records) { menu = it }
 
             Box(Modifier.weight(1f).fillMaxWidth().background(colors.bgPaper)) {
@@ -170,6 +183,7 @@ fun HomeScreen(
                     !state.loaded -> Unit
                     catalog.questions.isEmpty() -> FirstLoad(state)
                     else -> {
+                        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         val pull = rememberPullToRefreshState()
                         PullToRefreshBox(
                             isRefreshing = state.syncing,
@@ -187,11 +201,11 @@ fun HomeScreen(
                                 }
                             },
                         ) {
-                            val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(bottom = bottom + 24.dp),
+                                // 끝까지 내리면 마지막 행이 "맨 위로" 버튼 위로 올라오게 버튼 자리만큼 더 둔다
+                                contentPadding = PaddingValues(bottom = bottom + 24.dp + ToTopClearance),
                             ) {
                                 if (showNotice && blocked != null) {
                                     item(key = "notice") {
@@ -224,6 +238,12 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        // 한 화면 넘게 내려가면 아래 가운데에 띄운다. 오른쪽에 두면 행 끝의 별표를 가린다
+                        ToTopButton(
+                            visible = farFromTop,
+                            onClick = toTop,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 12.dp),
+                        )
                     }
                 }
                 // 저장소와 맞추는 동안 지면 맨 위에 얇은 막대를 둔다
@@ -240,7 +260,10 @@ fun HomeScreen(
     }
 }
 
-/** 상단 바: 로고(누르면 필터를 풀고 처음 목록으로), 검색 화면, 설정 */
+/** "맨 위로" 버튼이 차지하는 아래 자리 (누르는 자리 48dp + 아래 여백 12dp에서, 목록의 아래 여백 24dp를 뺀 만큼 더) */
+private val ToTopClearance = 36.dp
+
+/** 상단 바: 로고(누르면 필터를 풀고 맨 위로), 검색 화면, 설정 */
 @Composable
 private fun HomeBar(onBrand: () -> Unit, onSearch: () -> Unit, onSettings: () -> Unit) {
     TopBar {
