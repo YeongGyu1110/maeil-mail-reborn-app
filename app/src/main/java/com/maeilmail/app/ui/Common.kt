@@ -9,7 +9,13 @@ import android.os.SystemClock
 import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -235,6 +242,38 @@ fun Btn(
     ) {
         if (icon != null) Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(scaledIcon(16.dp)))
         Text(text, style = TextStyles.button, color = color, maxLines = 1)
+    }
+}
+
+/**
+ * 긴 목록 위에 뜨는 "맨 위로" 버튼. 펼친 목록(ScreenMenu)처럼 지면 색 면에 선과 옅은 그림자를 둔다.
+ * visible이 바뀌면 흐려지며 조금 오르내린다. 보이는 높이는 ControlHeight이고 누르는 자리는 48dp다
+ */
+@Composable
+fun ToTopButton(visible: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = AppTheme.colors
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 3 },
+        exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 3 },
+    ) {
+        Row(
+            Modifier
+                .minimumInteractiveComponentSize()
+                .heightIn(min = ControlHeight)
+                .shadow(6.dp, Radius.control)
+                .background(colors.bgPaper, Radius.control)
+                .border(1.dp, colors.rule, Radius.control)
+                .clip(Radius.control)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(start = 12.dp, end = BtnPadding, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(LineIcons.ArrowUp, contentDescription = null, tint = colors.textSub, modifier = Modifier.size(scaledIcon(16.dp)))
+            Text("맨 위로", style = TextStyles.button, color = colors.textSub, maxLines = 1)
+        }
     }
 }
 
