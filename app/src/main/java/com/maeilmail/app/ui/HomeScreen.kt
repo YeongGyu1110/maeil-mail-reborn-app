@@ -1,9 +1,12 @@
 package com.maeilmail.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -166,11 +169,8 @@ fun HomeScreen(
     // 목록 맨 위로 (웹은 스크롤바를 끌거나 새로 고쳐 올라가지만, 앱은 손가락으로 220개를 밀어 올려야 했다).
     // 필터를 풀면 위의 효과가 맨 위로 옮기므로, 필터가 없을 때만 직접 올린다
     val scope = rememberCoroutineScope()
-    val toTop: () -> Unit = { scope.launch { listState.animateScrollToItem(0) } }
-    // 한 화면 넘게 내려갔는지: 맨 위의 행 순번이 화면에 보이는 행 수보다 크다 (글자 크기와 상관없이 한 화면 남짓)
-    val farFromTop by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex >= listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1) }
-    }
+    val toTop: () -> Unit = { scope.launch { listState.slideToTop() } }
+    val farFromTop by remember(listState) { derivedStateOf { listState.isFarFromTop() } }
 
     var menu by remember { mutableStateOf<OpenMenu?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -263,6 +263,31 @@ fun HomeScreen(
 
 /** "맨 위로" 버튼이 차지하는 아래 자리 (누르는 자리 48dp + 아래 여백 12dp에서, 목록의 아래 여백 24dp를 뺀 만큼 더) */
 private val ToTopClearance = 36.dp
+
+/** 맨 위로 갈 때 마지막 한 화면을 미끄러지는 시간 */
+private const val SlideToTopMillis = 400
+
+/** 한 화면 넘게 내려갔는지: 맨 위의 행 순번이 화면에 보이는 행 수보다 크다 (글자 크기와 상관없이 한 화면 남짓) */
+private fun LazyListState.isFarFromTop(): Boolean =
+    firstVisibleItemIndex >= layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+
+/**
+ * 목록 맨 위로 미끄러지듯 올린다. 멀리 있으면 맨 위에서 한 화면 아래로 곧바로 옮긴 뒤 그 한 화면만 미끄러진다.
+ * 먼 거리를 animateScrollToItem에 맡기면 애니메이션을 여러 번 이어 붙이고 중간에 건너뛰며, 지나는 행을
+ * 장면마다 여러 개씩 새로 그려 끊겨 보인다 (#24)
+ */
+private suspend fun LazyListState.slideToTop() {
+    if (!isFarFromTop()) {
+        animateScrollToItem(0)
+        return
+    }
+    // 행 높이가 저마다 달라 순번으로는 거리를 알 수 없다. 첫 항목에서 한 화면만큼 내린 자리로 옮겨 남은 거리를 정한다
+    val screen = layoutInfo.viewportSize.height
+    scrollToItem(0, scrollOffset = screen)
+    animateScrollBy(-screen.toFloat(), tween(SlideToTopMillis, easing = EaseOut))
+    // 미끄러지는 사이 위쪽 항목의 높이가 바뀌었어도 맨 위에 맞춘다
+    scrollToItem(0)
+}
 
 /** 상단 바: 로고(누르면 필터를 풀고 맨 위로), 검색 화면, 설정 */
 @Composable
