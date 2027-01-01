@@ -1,6 +1,9 @@
 package com.maeilmail.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import com.maeilmail.app.account.Records
 import com.maeilmail.app.data.AREAS
 import com.maeilmail.app.data.Catalog
@@ -69,6 +73,8 @@ import com.maeilmail.app.ui.theme.Radius
 import com.maeilmail.app.ui.theme.TextStyles
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlin.math.log2
+import kotlin.math.roundToInt
 
 /**
  * 첫 화면: 오늘의 질문과 질문 목록을 한 화면에 둔다.
@@ -166,11 +172,8 @@ fun HomeScreen(
     // 목록 맨 위로 (웹은 스크롤바를 끌거나 새로 고쳐 올라가지만, 앱은 손가락으로 220개를 밀어 올려야 했다).
     // 필터를 풀면 위의 효과가 맨 위로 옮기므로, 필터가 없을 때만 직접 올린다
     val scope = rememberCoroutineScope()
-    val toTop: () -> Unit = { scope.launch { listState.animateScrollToItem(0) } }
-    // 한 화면 넘게 내려갔는지: 맨 위의 행 순번이 화면에 보이는 행 수보다 크다 (글자 크기와 상관없이 한 화면 남짓)
-    val farFromTop by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex >= listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1) }
-    }
+    val toTop: () -> Unit = { scope.launch { listState.slideToTop() } }
+    val farFromTop by remember(listState) { derivedStateOf { listState.screensFromTop() >= 1f } }
 
     var menu by remember { mutableStateOf<OpenMenu?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -263,6 +266,52 @@ fun HomeScreen(
 
 /** "맨 위로" 버튼이 차지하는 아래 자리 (누르는 자리 48dp + 아래 여백 12dp에서, 목록의 아래 여백 24dp를 뺀 만큼 더) */
 private val ToTopClearance = 36.dp
+
+/** 맨 위로 갈 때 미끄러지는 시간(ms)과 거리(화면 수). 앞은 한 화면, 뒤는 [FarScreens]화면 넘게 내려왔을 때의 값이다 */
+private val SlideMillis = 400 to 700
+private val SlideScreens = 1f to 2.5f
+private const val FarScreens = 16f
+
+/** 몇 화면 내려왔는지: 맨 위의 행 순번 ÷ 화면에 보이는 행 수 (글자 크기와 상관없이 대강의 거리) */
+private fun LazyListState.screensFromTop(): Float =
+    firstVisibleItemIndex.toFloat() / layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+
+/**
+ * 목록 맨 위로 미끄러지듯 올린다. 멀리 있으면 맨 위 가까이로 곧바로 옮긴 뒤 남은 거리만 미끄러진다.
+ * 먼 거리를 animateScrollToItem에 맡기면 애니메이션을 여러 번 이어 붙이고 중간에 건너뛰며, 지나는 행을
+ * 장면마다 여러 개씩 새로 그려 끊겨 보인다 (#24)
+ *
+ * 많이 내려왔을수록 조금 더 멀리서, 조금 더 오래 미끄러진다. 내려온 만큼 다 걸리면 지루하므로
+ * 거리가 두 배가 될 때마다 같은 만큼만 늘리고, [FarScreens]화면부터는 더 늘리지 않는다
+ */
+private suspend fun LazyListState.slideToTop() {
+    val screens = screensFromTop()
+    if (screens < 1f) {
+        animateScrollToItem(0)
+        return
+    }
+    val far = (log2(screens) / log2(FarScreens)).coerceAtMost(1f)
+    // 첫 항목에서 px로 내리면(scrollOffset) 그 위의 행까지 한 번에 그리느라 누른 뒤 멈칫한다. 행 순번으로 옮긴다
+    val rows = (layoutInfo.visibleItemsInfo.size * lerp(SlideScreens.first, SlideScreens.second, far)).roundToInt()
+    if (rows < firstVisibleItemIndex) scrollToItem(rows)
+    // 행 높이가 저마다 달라 남은 거리를 미리 알 수 없다. 장면마다 남은 거리를 다시 재어 그 장면의 몫만큼 옮긴다
+    scroll {
+        var done = 0f
+        animate(0f, 1f, animationSpec = tween(lerp(SlideMillis.first, SlideMillis.second, far), easing = EaseOut)) { now, _ ->
+            if (done < 1f) scrollBy(-distanceToTop() * (now - done) / (1f - done))
+            done = now
+        }
+    }
+    // 애니메이션을 꺼 두면 어림한 거리를 한 번에 옮기고 끝나므로 맨 위에 맞춘다
+    scrollToItem(0)
+}
+
+/** 맨 위까지 남은 거리(px). 첫 항목이 보이기 전에는 지금 보이는 행의 평균 높이로 어림한다 */
+private fun LazyListState.distanceToTop(): Float {
+    val rows = layoutInfo.visibleItemsInfo
+    if (rows.isEmpty()) return 0f
+    return firstVisibleItemIndex * (rows.sumOf { it.size }.toFloat() / rows.size) + firstVisibleItemScrollOffset
+}
 
 /** 상단 바: 로고(누르면 필터를 풀고 맨 위로), 검색 화면, 설정 */
 @Composable
