@@ -347,8 +347,10 @@ GitHub Actions의 예약 실행은 05:07로 잡아도 실제로는 3~6시간 늦
 - 여기에 Firebase (Auth, Firestore)를 더한다 (3단계).
 - 패키지 이름(applicationId): `com.maeilmail.app`. Firebase에 등록하면 바꾸기 어렵다.
 - 마크다운은 앱 안의 WebView에서 웹과 같은 `marked` 15.0.12와 `Prism` 1.29.0으로 그린다. 파일은 앱에 넣어 두었다 (`docs/THIRD_PARTY.md`).
-- 빌드: `JAVA_HOME`을 Android Studio에 들어 있는 JDK(`C:/Program Files/Android/Android Studio/jbr`)로 두고 `gradlew assembleDebug`. 설치는 `adb install --user 0 -r` (듀얼 앱 사용자에게 설치하지 않는다).
-- 지금 쓰는 앱과 나란히 써 보는 판: `gradlew assemblePreview`. 패키지 이름만 `com.maeilmail.app.preview`(앱 이름 "매일메일 개편")로 다르다. 듀얼 앱도 기본 앱과 코드를 함께 쓰므로(한 휴대폰에서 같은 패키지는 한 판만 둘 수 있다) 패키지 이름이 달라야 나란히 둘 수 있다. 듀얼 앱(사용자 95)에는 `adb install --user 95 -r`로 설치한다. 삼성 듀얼 앱은 기본 사용자에게 없는 앱을 실행하지 못하므로 `pm install-existing --user 0`으로 등록하고 `pm disable-user --user 0`으로 감춰 둔다. 이 판은 증명 파일이 없어 메일 링크를 받지 못한다.
+- 빌드: `JAVA_HOME`을 Android Studio에 들어 있는 JDK(`C:/Program Files/Android/Android Studio/jbr`)로 두고 `gradlew assembleRelease`. 설치는 `--user 0`으로 한다 (듀얼 앱 사용자에게 설치하지 않는다).
+  - 배포 빌드(release)로 설치한다 (2027-01-01). 디버그 빌드는 안드로이드가 미리 컴파일하지 않고 느리게 실행해, 앱을 막 켠 뒤 "맨 위로"를 처음 누르면 70~361ms 멈칫했다. 배포 빌드를 미리 컴파일하면 16~32ms다. 서명(debug 키)이 같아 디버그 빌드 위에 그대로 설치되고, 데이터와 메일 링크도 그대로다.
+  - 설치: `app/build/outputs/apk/release/`의 `app-release.apk`와 `baselineProfiles/0/app-release.dm`(미리 컴파일할 목록)을 함께 `adb install-multiple --user 0 -r <apk> <dm>`. 이어서 `adb shell cmd package compile -m speed-profile -f com.maeilmail.app`으로 곧바로 컴파일한다.
+- 지금 쓰는 앱과 나란히 써 보는 판: `gradlew assemblePreview`. 패키지 이름만 `com.maeilmail.app.preview`(앱 이름 "매일메일 개편")로 다르다. 듀얼 앱도 기본 앱과 코드를 함께 쓰므로(한 휴대폰에서 같은 패키지는 한 판만 둘 수 있다) 패키지 이름이 달라야 나란히 둘 수 있다. 듀얼 앱(사용자 95)에는 `adb install --user 95 -r`로 설치한다. 삼성 듀얼 앱은 기본 사용자에게 없는 앱을 실행하지 못하므로 `pm install-existing --user 0`으로 등록하고 `pm disable-user --user 0`으로 감춰 둔다. 이 판은 증명 파일이 없어 메일 링크를 받지 못한다. 디버그 빌드라 앱을 막 켠 뒤에는 본 앱보다 느리다.
 - Play 스토어에 올리지 않는다. USB 디버깅으로 설치하고 업데이트한다. debug 키로 서명한다.
 - 메일의 "답변 확인하기 →" 버튼(웹 주소 `https://maeil-mail-reborn.pages.dev/questions/?q=…`)은 휴대폰에 앱이 있으면 앱의 질문 화면을 연다 (안드로이드 앱 링크, 2026-11-23). 쿠팡 광고처럼 앱이 있으면 앱으로, 앱의 "지원되는 링크 열기"를 끄거나 앱이 없으면 웹으로 간다. 컴퓨터에서는 그대로 웹이다.
   - 앱은 `maeil-mail-reborn.pages.dev`의 모든 주소를 받는다. 질문 화면 주소면 그 질문을, 그 밖의 주소면 앱 첫 화면을 연다. 미리보기 배포 주소(`<브랜치>.maeil-mail-reborn.pages.dev`)는 받지 않는다(브라우저가 연다).
